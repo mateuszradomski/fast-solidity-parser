@@ -15,6 +15,32 @@ Deserializer is written in any language that wishes to incorporate the parser.
 Take for example the JavaScript integration.
 The engine is compiled into WASM and later called by a wrapper that redirects the binary stream into a deserializer. 
 
+# Testing
+
+Install the JavaScript dev dependencies once, then rebuild the WASM parser and run the cache tests and compatibility suite from the repository root.
+
+```sh
+npm ci --prefix src/deserializers/javascript
+make test
+```
+
+For fast reruns with the current WASM build, run these commands from `src/deserializers/javascript`. Run `make test` from the root after changing the C engine.
+
+```sh
+npm test
+npm test -- --verbose
+npm test -- --strict
+npm test -- --no-cache
+node utils/test.js single ../../../tests/solcTests/001_name_references.sol
+node utils/test.js list paths.txt
+```
+
+The corpus report compares raw Solidity files without ranges. It skips `max_depth_reached_4.sol` because the reference parser is too slow on it. Known differences are reported by default. Use `--verbose` for every failure and `--strict` to exit nonzero on any mismatch or parser error.
+
+Single and list runs always fail on differences. They enable ranges and rewrite raw reverts for compatibility. List runs also name unnamed payable addresses and read one path per line relative to the working directory. Single runs write `antlrAST.json` and `myAST.json` in the working directory when both parsers succeed.
+
+The runner caches reference ASTs and syntax rejections in `.cache/reference.json`, keyed by the exact parser input, options and installed reference version. It retries unexpected exceptions and always runs the local parser for successful reference results. Use `--no-cache` to bypass reads and writes, or delete the file to rebuild it.
+
 # Performance
 
 Tested on M2 Pro, 16GB RAM, no battery saver, Node V16.20.1, 15 runs back-to-back, the result is the average of the runs.

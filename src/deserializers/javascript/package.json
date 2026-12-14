@@ -11,9 +11,10 @@
 	"main": "wasmParse.js",
 	"types": "wasmParse.d.ts",
 	"scripts": {
-        "test": "node utils/test.js all ../../../tests/solcTests",
-        "bench": "node utils/bench/index.js"
-    },
+		"test:cache": "node --test utils/reference.test.js",
+		"test": "node utils/test.js all ../../../tests/solcTests",
+		"bench": "node utils/bench/index.js"
+	},
 	"files": [
 		"Deserializer.js",
 		"inlineBinary.js",
