@@ -78,551 +78,476 @@ const ASTNodeType_YulContinueStatement = 78;
 const ASTNodeType_YulFunctionDefinition = 79;
 const ASTNodeType_YulSwitchStatement = 80;
 
-class Deserializer {
-    static operatorStrings = [
-        "delete",
-        "!",
-        "+",
-        "-",
-        "%",
-        "/",
-        "*",
-        "**",
-        "&",
-        "|",
-        "^",
-        "<<",
-        ">>",
-        ">>>",
-        "~",
-        "++",
-        "--",
-        "<",
-        ">",
-        "<=",
-        ">=",
-        "==",
-        "!=",
-        "&&",
-        "||",
-        "?",
-        "=",
-        "|=",
-        "^=",
-        "&=",
-        "<<=",
-        ">>=",
-        "+=",
-        "-=",
-        "*=",
-        "/=",
-        "%=",
-    ];
+const OP_STR = [
+	"delete", "!", "+", "-", "%", "/", "*", "**", "&", "|", "^",
+	"<<", ">>", ">>>", "~", "++", "--", "<", ">", "<=", ">=",
+	"==", "!=", "&&", "||", "?", "=", "|=", "^=", "&=", "<<=",
+	">>=", "+=", "-=", "*=", "/=", "%=",
+];
 
-    static stateMutabilityString = [null, "pure", "view", "payable", "constant"];
-    static storageLocationString = [null, "memory", "storage", "calldata", null];
-    static visibilityString = [
-        "default",
-        "internal",
-        "external",
-        "private",
-        "public",
-    ];
+const STATE_MUT = [null, "pure", "view", "payable", "constant"];
+const STORAGE_LOC = [null, "memory", "storage", "calldata", null];
+const VISIBILITY = ["default", "internal", "external", "private", "public"];
+const VAR_VISIBILITY = ["default", "public", "private", "internal", "constant", "immutable"];
 
-    static variableVisibilityString = [
-        "default",
-        "public",
-        "private",
-        "internal",
-        "constant",
-        "immutable",
-    ];
+const CONTRACT_KIND = [];
+CONTRACT_KIND[ASTNodeType_ContractDefinition] = "contract";
+CONTRACT_KIND[ASTNodeType_LibraryDefinition] = "library";
+CONTRACT_KIND[ASTNodeType_InterfaceDefinition] = "interface";
+CONTRACT_KIND[ASTNodeType_AbstractContractDefinition] = "abstract";
 
-    static contractKindMap = {
-        [ASTNodeType_ContractDefinition]: "contract",
-        [ASTNodeType_LibraryDefinition]: "library",
-        [ASTNodeType_InterfaceDefinition]: "interface",
-        [ASTNodeType_AbstractContractDefinition]: "abstract",
-    };
+const CHAR1 = new Array(128);
+for (let i = 0; i < 128; i++) CHAR1[i] = String.fromCharCode(i);
 
-	constructor(inputString, dataView, options) {
-		this.inputString = inputString;
-		this.dataView = dataView;
-		this.offset = 0;
-		this.includeByteRange = options && options.range === true;
+// Active decoder state (module-level for zero `this.` overhead in hot loops)
+let src = "";
+let dv = null;
+let off = 0;
+
+function readStr() {
+	const o = dv.getInt32(off, true);
+	const l = dv.getInt32(off + 4, true);
+	off += 8;
+	if (o === -1) return null;
+	if (l === 1) {
+		const c = src.charCodeAt(o);
+		return c < 128 ? CHAR1[c] : src.substring(o, o + 1);
 	}
+	return src.substring(o, o + l);
+}
 
-	popU16() {
-		const value = this.dataView.getUint16(this.offset, true);
-		this.offset += 2;
-		return value;
+// Fast elementary type recognition (avoids substring allocations for common Solidity types)
+function readBaseTypeName() {
+	const o = dv.getInt32(off, true);
+	const l = dv.getInt32(off + 4, true);
+	off += 8;
+	if (o === -1) return null;
+	if (l === 7) {
+		const c0 = src.charCodeAt(o);
+		if (c0 === 117 && src.charCodeAt(o + 4) === 50 && src.charCodeAt(o + 5) === 53 && src.charCodeAt(o + 6) === 54) return "uint256";
+		if (c0 === 97 && src.charCodeAt(o + 6) === 115) return "address";
+		if (c0 === 98 && src.charCodeAt(o + 5) === 51 && src.charCodeAt(o + 6) === 50) return "bytes32";
+	} else if (l === 4) {
+		const c0 = src.charCodeAt(o);
+		if (c0 === 98 && src.charCodeAt(o + 3) === 108) return "bool";
+		if (c0 === 117 && src.charCodeAt(o + 3) === 116) return "uint";
+	} else if (l === 5) {
+		const c0 = src.charCodeAt(o);
+		if (c0 === 98 && src.charCodeAt(o + 4) === 115) return "bytes";
+		if (c0 === 117 && src.charCodeAt(o + 4) === 56) return "uint8";
+	} else if (l === 6) {
+		const c0 = src.charCodeAt(o);
+		if (c0 === 115) return "string";
+		if (c0 === 105 && src.charCodeAt(o + 3) === 50 && src.charCodeAt(o + 4) === 53 && src.charCodeAt(o + 5) === 54) return "int256";
+		if (c0 === 117 && src.charCodeAt(o + 4) === 51 && src.charCodeAt(o + 5) === 50) return "uint32";
+		if (c0 === 117 && src.charCodeAt(o + 4) === 54 && src.charCodeAt(o + 5) === 52) return "uint64";
+		if (c0 === 117 && src.charCodeAt(o + 4) === 49 && src.charCodeAt(o + 5) === 54) return "uint16";
+		if (c0 === 98 && src.charCodeAt(o + 5) === 52) return "bytes4";
+	} else if (l === 3 && src.charCodeAt(o) === 105) {
+		return "int";
 	}
+	return src.substring(o, o + l);
+}
 
-	popU32() {
-		const value = this.dataView.getUint32(this.offset, true);
-		this.offset += 4;
-		return value;
+// ============================================================================
+// NO-RANGE DECODER (default path: skips reading offsets, omits `range` field)
+// ============================================================================
+
+function readIdentNR() {
+	const o = dv.getInt32(off, true);
+	const l = dv.getInt32(off + 4, true);
+	off += 8;
+	if (o === -1) return null;
+	let name;
+	if (l === 1) {
+		const c = src.charCodeAt(o);
+		name = c < 128 ? CHAR1[c] : src.substring(o, o + 1);
+	} else {
+		name = src.substring(o, o + l);
 	}
+	return { type: "Identifier", name };
+}
 
-	popString() {
-		const offset = this.popU32();
-		const length = this.popU32();
+function readEnumValNR() {
+	const o = dv.getInt32(off, true);
+	const l = dv.getInt32(off + 4, true);
+	off += 8;
+	if (o === -1) return null;
+	return { type: "EnumValue", name: src.substring(o, o + l) };
+}
 
-		if (offset === 0xffffffff) {
-			return null;
-		} else {
-			return this.inputString.substring(offset, offset + length);
-		}
-	}
+function readStrLitNR() {
+	const o = dv.getInt32(off, true);
+	const l = dv.getInt32(off + 4, true);
+	off += 8;
+	const str = src.substring(o, o + l);
+	return { type: "StringLiteral", value: str, parts: [str], isUnicode: [false] };
+}
 
-	popStringIdentifier() {
-		const offset = this.popU32();
-		const length = this.popU32();
-
-		if (offset === 0xffffffff) {
-			return null;
-		} else {
-			return {
-				type: "Identifier",
-				name: this.inputString.substring(offset, offset + length),
-				range: this.includeByteRange
-					? [offset, offset + length - 1]
-					: undefined,
-			};
-		}
-	}
-
-	popStringEnumValue() {
-		const offset = this.popU32();
-		const length = this.popU32();
-
-		if (offset === 0xffffffff) {
-			return null;
-		} else {
-			return {
-				type: "EnumValue",
-				name: this.inputString.substring(offset, offset + length),
-				range: this.includeByteRange
-					? [offset, offset + length - 1]
-					: undefined,
-			};
-		}
-	}
-
-	popStringLiteral() {
-		const offset = this.popU32();
-		const length = this.popU32();
-		const str = this.inputString.substring(offset, offset + length);
-
-		return {
-			type: "StringLiteral",
-			value: str,
-			parts: [str],
-			isUnicode: [false],
-			range: this.includeByteRange ? [offset - 1, offset + length] : undefined,
-		};
-	}
-
-	popType() {
-		const kind = this.popU32();
-		const startOffset = this.popU32();
-		const endOffset = this.popU32();
-
-		if (kind === ASTNodeType_BaseType) {
-			const name = this.popString();
-			const payable = this.popU32();
+function readTypeNR() {
+	const kind = dv.getInt32(off, true);
+	off += 12;
+	switch (kind) {
+		case ASTNodeType_BaseType: {
+			const name = readBaseTypeName();
+			const payable = dv.getInt32(off, true);
+			off += 4;
 			return {
 				type: "ElementaryTypeName",
 				name,
 				stateMutability: payable === 0 ? null : "payable",
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
 			};
-		} else if (kind === ASTNodeType_IdentifierPath) {
-			const identifiersCount = this.popU32();
-			let path = "";
-			for (let i = 0; i < identifiersCount; i++) {
-				path += this.popString();
-				if (i < identifiersCount - 1) {
-					path += ".";
+		}
+		case ASTNodeType_IdentifierPath: {
+			const n = dv.getInt32(off, true);
+			off += 4;
+			let namePath;
+			if (n === 1) {
+				namePath = readStr();
+			} else if (n === 2) {
+				namePath = readStr() + "." + readStr();
+			} else {
+				namePath = "";
+				for (let i = 0; i < n; i++) {
+					if (i > 0) namePath += ".";
+					namePath += readStr();
 				}
 			}
-			return {
-				type: "UserDefinedTypeName",
-				namePath: path,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_MappingType) {
-			const keyType = this.popType();
-			const keyName = this.popStringIdentifier();
-			const valueType = this.popType();
-			const valueName = this.popStringIdentifier();
-			return {
-				type: "Mapping",
-				keyType,
-				keyName,
-				valueType,
-				valueName,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_FunctionType) {
-			const parameterTypes = this.popFunctionParameters();
-			const returnTypes = this.popFunctionParameters();
-			const visibility = this.popU16();
-			const stateMutability = this.popU16();
-
+			return { type: "UserDefinedTypeName", namePath };
+		}
+		case ASTNodeType_ArrayType: {
+			const baseTypeName = readTypeNR();
+			const hasLen = dv.getInt32(off, true);
+			off += 4;
+			const length = hasLen === 1 ? readExprNR() : null;
+			return { type: "ArrayTypeName", baseTypeName, length };
+		}
+		case ASTNodeType_MappingType: {
+			const keyType = readTypeNR();
+			const keyName = readIdentNR();
+			const valueType = readTypeNR();
+			const valueName = readIdentNR();
+			return { type: "Mapping", keyType, keyName, valueType, valueName };
+		}
+		case ASTNodeType_FunctionType: {
+			const parameterTypes = readParamsNR();
+			const returnTypes = readParamsNR();
+			const visibility = dv.getUint16(off, true);
+			const stateMutability = dv.getUint16(off + 2, true);
+			off += 4;
 			return {
 				type: "FunctionTypeName",
 				parameterTypes,
 				returnTypes,
-				visibility: Deserializer.visibilityString[visibility],
-				stateMutability: Deserializer.stateMutabilityString[stateMutability],
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
+				visibility: VISIBILITY[visibility],
+				stateMutability: STATE_MUT[stateMutability],
 			};
-		} else if (kind === ASTNodeType_ArrayType) {
-			const baseType = this.popType();
-			const hasLengthExpression = this.popU32();
-			let length = null;
-			if (hasLengthExpression === 1) {
-				length = this.popExpression();
-			}
-
-			return {
-				type: "ArrayTypeName",
-				baseTypeName: baseType,
-				length,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else {
+		}
+		default:
 			throw new Error(`Unknown/Unsupported type kind: ${kind}`);
+	}
+}
+
+function readVarDeclNR() {
+	off += 12; // kind + startOffset + endOffset
+	const typeName = readTypeNR();
+	const identifier = readIdentNR();
+	const dataLocation = dv.getInt32(off, true);
+	off += 4;
+	return {
+		type: "VariableDeclaration",
+		typeName,
+		name: identifier !== null ? identifier.name : null,
+		identifier,
+		storageLocation: STORAGE_LOC[dataLocation],
+		isStateVar: false,
+		isIndexed: dataLocation === 4,
+		expression: null,
+	};
+}
+
+function readVarDeclEventNR() {
+	off += 12;
+	const typeName = readTypeNR();
+	const identifier = readIdentNR();
+	const dataLocation = dv.getInt32(off, true);
+	off += 4;
+	return {
+		type: "VariableDeclaration",
+		typeName,
+		name: identifier !== null ? identifier.name : null,
+		identifier,
+		isStateVar: false,
+		isIndexed: dataLocation === 4,
+		storageLocation: STORAGE_LOC[dataLocation],
+		expression: null,
+	};
+}
+
+function readVarDeclTupleNR() {
+	off += 12;
+	const typeName = readTypeNR();
+	const identifier = readIdentNR();
+	const dataLocation = dv.getInt32(off, true);
+	off += 4;
+	return {
+		type: "VariableDeclaration",
+		name: identifier.name,
+		identifier,
+		typeName,
+		storageLocation: STORAGE_LOC[dataLocation],
+		isStateVar: false,
+		isIndexed: false,
+		expression: null,
+	};
+}
+
+function readParamsNR() {
+	const n = dv.getInt32(off, true);
+	off += 4;
+	if (n === -1) return null;
+	if (n === 0) return [];
+	const params = new Array(n);
+	for (let i = 0; i < n; i++) params[i] = readVarDeclNR();
+	return params;
+}
+
+function readCallArgsOnlyNR() {
+	const n = dv.getInt32(off, true);
+	off += 4;
+	if (n === -1) return null;
+	let args;
+	if (n === 0) {
+		args = [];
+	} else {
+		args = new Array(n);
+		for (let i = 0; i < n; i++) args[i] = readExprNR();
+	}
+	const identCount = dv.getInt32(off, true);
+	off += 4 + identCount * 8;
+	return args;
+}
+
+function readExprNR() {
+	const kind = dv.getInt32(off, true);
+	off += 12;
+	switch (kind) {
+		case ASTNodeType_LiteralExpression:
+			return { type: "Identifier", name: readStr() };
+
+		case ASTNodeType_NumberLitExpression: {
+			const number = readStr();
+			const subdenomination = readStr();
+			return { type: "NumberLiteral", number, subdenomination };
 		}
-	}
 
-	popVariableDeclaration() {
-		this.popU32(); // Discard kind
-		const startOffset = this.popU32();
-		const endOffset = this.popU32();
-
-		const typeName = this.popType();
-		const identifier = this.popStringIdentifier();
-		const dataLocation = this.popU32();
-
-		return {
-			type: "VariableDeclaration",
-			typeName,
-			name: identifier?.name ?? null,
-			identifier,
-			storageLocation: Deserializer.storageLocationString[dataLocation],
-			isStateVar: false,
-			isIndexed: dataLocation === 4,
-			expression: null,
-			range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-		};
-	}
-
-	popVariableDeclarationEventOrder() {
-		this.popU32(); // Discard kind
-		const startOffset = this.popU32();
-		const endOffset = this.popU32();
-
-		const typeName = this.popType();
-		const identifier = this.popStringIdentifier();
-		const dataLocation = this.popU32();
-
-		return {
-			type: "VariableDeclaration",
-			typeName,
-			name: identifier?.name ?? null,
-			identifier,
-			isStateVar: false,
-			isIndexed: dataLocation === 4,
-			storageLocation: Deserializer.storageLocationString[dataLocation],
-			expression: null,
-			range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-		};
-	}
-
-	popVariableDeclarationTupleStatementOrder() {
-		this.popU32(); // Discard kind
-		const startOffset = this.popU32();
-		const endOffset = this.popU32();
-
-		const typeName = this.popType();
-		const identifier = this.popStringIdentifier();
-		const dataLocation = this.popU32();
-
-		return {
-			type: "VariableDeclaration",
-			name: identifier.name,
-			identifier,
-			typeName,
-			storageLocation: Deserializer.storageLocationString[dataLocation],
-			isStateVar: false,
-			isIndexed: false,
-			expression: null,
-			range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-		};
-	}
-
-	popCallArgumentList() {
-		const argumentCount = this.popU32();
-
-		if (argumentCount === 0xffffffff) {
-			return [null, null];
+		case ASTNodeType_MemberAccessExpression: {
+			const expression = readExprNR();
+			const memberName = readStr();
+			return { type: "MemberAccess", expression, memberName };
 		}
 
-		const args = [];
-		for (let i = 0; i < argumentCount; i++) {
-			args.push(this.popExpression());
-		}
-
-		const identifierCount = this.popU32();
-		const identifier = [];
-		for (let i = 0; i < identifierCount; i++) {
-			identifier.push(this.popStringIdentifier());
-		}
-
-		return [args, identifier];
-	}
-
-	popExpression() {
-		const kind = this.popU32();
-		const startOffset = this.popU32();
-		const endOffset = this.popU32();
-
-		if (kind === ASTNodeType_NumberLitExpression) {
-			const value = this.popString();
-			const subdenomination = this.popString();
-
-			return {
-				type: "NumberLiteral",
-				number: value,
-				subdenomination,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_StringLitExpression) {
-			const count = this.popU32();
-			const parts = [];
-			const isUnicode = [];
-			for (let i = 0; i < count; i++) {
-				parts.push(this.popString());
-				isUnicode.push(false);
-			}
-
-			return {
-				type: "StringLiteral",
-				value: parts.join(""),
-				parts,
-				isUnicode,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_HexStringLitExpression) {
-			const count = this.popU32();
-			const parts = [];
-			for (let i = 0; i < count; i++) {
-				parts.push(this.popString());
-			}
-
-			return {
-				type: "HexLiteral",
-				value: parts.join(""),
-				parts,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_UnicodeStringLitExpression) {
-			const count = this.popU32();
-			const parts = [];
-			const isUnicode = [];
-			for (let i = 0; i < count; i++) {
-				parts.push(this.popString());
-				isUnicode.push(true);
-			}
-
-			return {
-				type: "StringLiteral",
-				value: parts.join(""),
-				parts,
-				isUnicode,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_BoolLitExpression) {
-			const value = this.popString();
-
-			return {
-				type: "BooleanLiteral",
-				value: value === "true",
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_LiteralExpression) {
-			const name = this.popString();
-
-			return {
-				type: "Identifier",
-				name,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_BinaryExpression) {
-			const operatorId = this.popU32();
-			const lhs = this.popExpression();
-			const rhs = this.popExpression();
-
-			const operator = Deserializer.operatorStrings[operatorId - 68];
-
-			return {
-				type: "BinaryOperation",
-				operator,
-				left: lhs,
-				right: rhs,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_TupleExpression) {
-			const elementCount = this.popU32();
-			const elements = [];
-			for (let i = 0; i < elementCount; i++) {
-				const hasElement = this.popU16();
-				if (hasElement === 1) {
-					elements.push(this.popExpression());
+		case ASTNodeType_FunctionCallExpression: {
+			const expression = readExprNR();
+			const argCount = dv.getInt32(off, true);
+			off += 4;
+			let args;
+			let names;
+			let identifiers;
+			if (argCount === -1) {
+				args = null;
+				names = [];
+				identifiers = null;
+			} else {
+				if (argCount === 0) {
+					args = [];
 				} else {
-					elements.push(null);
+					args = new Array(argCount);
+					for (let i = 0; i < argCount; i++) args[i] = readExprNR();
+				}
+				const idCount = dv.getInt32(off, true);
+				off += 4;
+				if (idCount === 0) {
+					names = [];
+					identifiers = [];
+				} else {
+					names = new Array(idCount);
+					identifiers = new Array(idCount);
+					for (let i = 0; i < idCount; i++) {
+						const id = readIdentNR();
+						identifiers[i] = id;
+						names[i] = id.name;
+					}
 				}
 			}
-
-			return {
-				type: "TupleExpression",
-				components: elements,
-				isArray: false,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (
-			kind === ASTNodeType_UnaryExpression ||
-			kind === ASTNodeType_UnaryExpressionPostfix
-		) {
-			const operator = this.popU32();
-			const subExpression = this.popExpression();
-
-			return {
-				type: "UnaryOperation",
-				operator: Deserializer.operatorStrings[operator - 68],
-				subExpression,
-				isPrefix: kind !== ASTNodeType_UnaryExpressionPostfix,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_NewExpression) {
-			const typeName = this.popType();
-
-			return {
-				type: "NewExpression",
-				typeName,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_FunctionCallExpression) {
-			const expression = this.popExpression();
-			const [args, identifiers] = this.popCallArgumentList();
-			const names = [];
-			for (let i = 0; i < identifiers.length; i++) {
-				names.push(identifiers[i].name);
-			}
-
 			return {
 				type: "FunctionCall",
 				expression,
 				arguments: args,
 				names,
 				identifiers,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
 			};
-		} else if (kind === ASTNodeType_IdentifierPath) {
-			return this.popType();
-		} else if (kind === ASTNodeType_BaseType) {
-			return this.popType();
-		} else if (kind === ASTNodeType_MemberAccessExpression) {
-			const expression = this.popExpression();
-			const memberName = this.popString();
+		}
 
+		case ASTNodeType_BinaryExpression: {
+			const opId = dv.getInt32(off, true);
+			off += 4;
+			const left = readExprNR();
+			const right = readExprNR();
+			return { type: "BinaryOperation", operator: OP_STR[opId - 68], left, right };
+		}
+
+		case ASTNodeType_ArrayAccessExpression: {
+			const base = readExprNR();
+			const hasIdx = dv.getInt32(off, true);
+			off += 4;
+			const index = hasIdx === 1 ? readExprNR() : null;
+			return { type: "IndexAccess", base, index };
+		}
+
+		case ASTNodeType_UnaryExpression:
+		case ASTNodeType_UnaryExpressionPostfix: {
+			const opId = dv.getInt32(off, true);
+			off += 4;
+			const subExpression = readExprNR();
 			return {
-				type: "MemberAccess",
-				expression,
-				memberName,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
+				type: "UnaryOperation",
+				operator: OP_STR[opId - 68],
+				subExpression,
+				isPrefix: kind !== ASTNodeType_UnaryExpressionPostfix,
 			};
-		} else if (kind === ASTNodeType_ArrayAccessExpression) {
-			const base = this.popExpression();
-			const hasIndexExpression = this.popU32();
-			let index = null;
+		}
 
-			if (hasIndexExpression == 1) {
-				index = this.popExpression();
+		case ASTNodeType_BoolLitExpression: {
+			const l = dv.getInt32(off + 4, true);
+			off += 8;
+			return { type: "BooleanLiteral", value: l === 4 };
+		}
+
+		case ASTNodeType_StringLitExpression: {
+			const count = dv.getInt32(off, true);
+			off += 4;
+			if (count === 1) {
+				const s = readStr();
+				return { type: "StringLiteral", value: s, parts: [s], isUnicode: [false] };
 			}
-
-			return {
-				type: "IndexAccess",
-				base,
-				index,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_ArraySliceExpression) {
-			const base = this.popExpression();
-
-			const result = {
-				type: "IndexRangeAccess",
-				base,
-			};
-
-			const hasIndexStart = this.popU32();
-			if (hasIndexStart == 1) {
-				result.indexStart = this.popExpression();
-			}
-
-			const hasIndexEnd = this.popU32();
-			if (hasIndexEnd == 1) {
-				result.indexEnd = this.popExpression();
-			}
-
-			result.range = this.includeByteRange
-				? [startOffset, endOffset]
-				: undefined;
-
-			return result;
-		} else if (kind === ASTNodeType_InlineArrayExpression) {
-			const expressionCount = this.popU32();
-			const expressions = [];
-			for (let i = 0; i < expressionCount; i++) {
-				expressions.push(this.popExpression());
-			}
-
-			return {
-				type: "TupleExpression",
-				components: expressions,
-				isArray: true,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_TerneryExpression) {
-			const condition = this.popExpression();
-			const trueExpression = this.popExpression();
-			const falseExpression = this.popExpression();
-
-			return {
-				type: "Conditional",
-				condition,
-				trueExpression,
-				falseExpression,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_NamedParametersExpression) {
-			const expression = this.popExpression();
-
-			const nameValueListStartOffset = this.popU32();
-			const nameValueListEndOffset = this.popU32();
-			const count = this.popU32();
-			const names = [];
-			const identifiers = [];
-			const parameters = [];
+			const parts = new Array(count);
+			const isUnicode = new Array(count);
 			for (let i = 0; i < count; i++) {
-				const identifier = this.popStringIdentifier();
-				names.push(identifier.name);
-				identifiers.push(identifier);
-				parameters.push(this.popExpression());
+				parts[i] = readStr();
+				isUnicode[i] = false;
 			}
+			return { type: "StringLiteral", value: parts.join(""), parts, isUnicode };
+		}
 
+		case ASTNodeType_TupleExpression: {
+			const n = dv.getInt32(off, true);
+			off += 4;
+			let components;
+			if (n === 0) {
+				components = [];
+			} else {
+				components = new Array(n);
+				for (let i = 0; i < n; i++) {
+					const has = dv.getUint16(off, true);
+					off += 2;
+					components[i] = has === 1 ? readExprNR() : null;
+				}
+			}
+			return { type: "TupleExpression", components, isArray: false };
+		}
+
+		case ASTNodeType_BaseType:
+		case ASTNodeType_IdentifierPath:
+		case ASTNodeType_ArrayType:
+			return readTypeNR();
+
+		case ASTNodeType_TerneryExpression: {
+			const condition = readExprNR();
+			const trueExpression = readExprNR();
+			const falseExpression = readExprNR();
+			return { type: "Conditional", condition, trueExpression, falseExpression };
+		}
+
+		default:
+			return readExprColdNR(kind);
+	}
+}
+
+function readExprColdNR(kind) {
+	switch (kind) {
+		case ASTNodeType_HexStringLitExpression: {
+			const count = dv.getInt32(off, true);
+			off += 4;
+			if (count === 1) {
+				const s = readStr();
+				return { type: "HexLiteral", value: s, parts: [s] };
+			}
+			const parts = new Array(count);
+			for (let i = 0; i < count; i++) parts[i] = readStr();
+			return { type: "HexLiteral", value: parts.join(""), parts };
+		}
+		case ASTNodeType_UnicodeStringLitExpression: {
+			const count = dv.getInt32(off, true);
+			off += 4;
+			if (count === 1) {
+				const s = readStr();
+				return { type: "StringLiteral", value: s, parts: [s], isUnicode: [true] };
+			}
+			const parts = new Array(count);
+			const isUnicode = new Array(count);
+			for (let i = 0; i < count; i++) {
+				parts[i] = readStr();
+				isUnicode[i] = true;
+			}
+			return { type: "StringLiteral", value: parts.join(""), parts, isUnicode };
+		}
+		case ASTNodeType_NewExpression:
+			return { type: "NewExpression", typeName: readTypeNR() };
+		case ASTNodeType_InlineArrayExpression: {
+			const n = dv.getInt32(off, true);
+			off += 4;
+			let components;
+			if (n === 0) {
+				components = [];
+			} else {
+				components = new Array(n);
+				for (let i = 0; i < n; i++) components[i] = readExprNR();
+			}
+			return { type: "TupleExpression", components, isArray: true };
+		}
+		case ASTNodeType_ArraySliceExpression: {
+			const base = readExprNR();
+			const result = { type: "IndexRangeAccess", base };
+			const hasStart = dv.getInt32(off, true);
+			off += 4;
+			if (hasStart === 1) result.indexStart = readExprNR();
+			const hasEnd = dv.getInt32(off, true);
+			off += 4;
+			if (hasEnd === 1) result.indexEnd = readExprNR();
+			return result;
+		}
+		case ASTNodeType_NamedParametersExpression: {
+			const expression = readExprNR();
+			off += 8; // nameValueList startOffset, endOffset
+			const count = dv.getInt32(off, true);
+			off += 4;
+			let names, identifiers, parameters;
+			if (count === 0) {
+				names = [];
+				identifiers = [];
+				parameters = [];
+			} else {
+				names = new Array(count);
+				identifiers = new Array(count);
+				parameters = new Array(count);
+				for (let i = 0; i < count; i++) {
+					const identifier = readIdentNR();
+					names[i] = identifier.name;
+					identifiers[i] = identifier;
+					parameters[i] = readExprNR();
+				}
+			}
 			return {
 				type: "NameValueExpression",
 				expression,
@@ -631,662 +556,397 @@ class Deserializer {
 					names,
 					identifiers,
 					arguments: parameters,
-					range: this.includeByteRange
-						? [nameValueListStartOffset, nameValueListEndOffset]
-						: undefined,
 				},
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
 			};
-		} else if (kind === ASTNodeType_ArrayType) {
-			return this.popType();
-		} else {
+		}
+		default:
 			throw new Error(`Unknown/Unsupported expression type: ${kind}`);
-		}
 	}
+}
 
-	popYulExpression() {
-		const kind = this.popU32();
-		const startOffset = this.popU32();
-		const endOffset = this.popU32();
-
-		if (kind === ASTNodeType_YulNumberLitExpression) {
-			return {
-				type: "DecimalNumber",
-				value: this.popString(),
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_YulStringLitExpression) {
-			const value = this.popString();
-			return {
-				type: "StringLiteral",
-				value,
-				parts: [value],
-				isUnicode: [false],
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_YulHexNumberLitExpression) {
-			return {
-				type: "HexNumber",
-				value: this.popString(),
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_YulBoolLitExpression) {
-			return {
-				type: "BooleanLiteral",
-				value: this.popString() === "true",
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_YulHexStringLitExpression) {
-			const value = this.popString();
-			return {
-				type: "HexLiteral",
-				value,
-				parts: [value],
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_YulMemberAccessExpression) {
-			const count = this.popU32();
+function readYulExprNR() {
+	const kind = dv.getInt32(off, true);
+	off += 12;
+	switch (kind) {
+		case ASTNodeType_YulMemberAccessExpression: {
+			const count = dv.getInt32(off, true);
+			off += 4;
 			if (count === 1) {
-				const name = this.popString();
-				return {
-					type: "Identifier",
-					name,
-					range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-				};
-			} else {
-				const parts = [];
-				for (let i = 0; i < count; i++) {
-					parts.push(this.popStringIdentifier());
-				}
-				return {
-					type: "AssemblyMemberAccess",
-					expression: parts[0],
-					memberName: parts[1],
-					range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-				};
+				return { type: "Identifier", name: readStr() };
 			}
-		} else if (kind === ASTNodeType_YulFunctionCallExpression) {
-			const functionName = this.popString();
-			const argCount = this.popU32();
-			const args = [];
-			for (let i = 0; i < argCount; i++) {
-				args.push(this.popYulExpression());
-			}
-			return {
-				type: "AssemblyCall",
-				functionName,
-				arguments: args,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else {
-			throw new Error(`Unknown/Unsupported Yul expression type: ${kind}`);
+			const expression = readIdentNR();
+			const memberName = readIdentNR();
+			if (count > 2) off += (count - 2) * 8;
+			return { type: "AssemblyMemberAccess", expression, memberName };
 		}
+		case ASTNodeType_YulFunctionCallExpression: {
+			const functionName = readStr();
+			const n = dv.getInt32(off, true);
+			off += 4;
+			let args;
+			if (n === 0) {
+				args = [];
+			} else {
+				args = new Array(n);
+				for (let i = 0; i < n; i++) args[i] = readYulExprNR();
+			}
+			return { type: "AssemblyCall", functionName, arguments: args };
+		}
+		case ASTNodeType_YulHexNumberLitExpression:
+			return { type: "HexNumber", value: readStr() };
+		case ASTNodeType_YulNumberLitExpression:
+			return { type: "DecimalNumber", value: readStr() };
+		case ASTNodeType_YulStringLitExpression: {
+			const value = readStr();
+			return { type: "StringLiteral", value, parts: [value], isUnicode: [false] };
+		}
+		case ASTNodeType_YulBoolLitExpression: {
+			const l = dv.getInt32(off + 4, true);
+			off += 8;
+			return { type: "BooleanLiteral", value: l === 4 };
+		}
+		case ASTNodeType_YulHexStringLitExpression: {
+			const value = readStr();
+			return { type: "HexLiteral", value, parts: [value] };
+		}
+		default:
+			throw new Error(`Unknown/Unsupported Yul expression type: ${kind}`);
 	}
+}
 
-	popStatement() {
-		const kind = this.popU32();
-		const startOffset = this.popU32();
-		const endOffset = this.popU32();
-
-		if (kind === ASTNodeType_BlockStatement) {
-			const count = this.popU32();
-			const statements = [];
-			for (let i = 0; i < count; i++) {
-				statements.push(this.popStatement());
+function readStmtNR() {
+	const kind = dv.getInt32(off, true);
+	off += 12;
+	switch (kind) {
+		case ASTNodeType_BlockStatement: {
+			const n = dv.getInt32(off, true);
+			off += 4;
+			let statements;
+			if (n === 0) {
+				statements = [];
+			} else {
+				statements = new Array(n);
+				for (let i = 0; i < n; i++) statements[i] = readStmtNR();
 			}
-			return {
-				type: "Block",
-				statements,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_UncheckedBlockStatement) {
-			const block = this.popStatement();
-			return {
-				type: "UncheckedStatement",
-				block,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_ReturnStatement) {
-			let expression = null;
-			const hasExpression = this.popU16();
-			if (hasExpression === 1) {
-				expression = this.popExpression();
-			}
-
-			return {
-				type: "ReturnStatement",
-				expression,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_ExpressionStatement) {
-			const hasExpression = this.popU16() == 1;
-			const expression = hasExpression ? this.popExpression() : null;
-			return {
-				type: "ExpressionStatement",
-				expression,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_IfStatement) {
-			const condition = this.popExpression();
-			const trueBody = this.popStatement();
-			const hasFalse = this.popU32();
-			let falseBody = null;
-			if (hasFalse) {
-				falseBody = this.popStatement();
-			}
-			return {
-				type: "IfStatement",
-				condition,
-				trueBody,
-				falseBody,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_VariableDeclarationStatement) {
-			const variable = this.popVariableDeclaration();
-			const noInitialValue = this.popU32();
-			let initialValue = null;
-			if (noInitialValue === 0) {
-				initialValue = this.popExpression();
-			}
-
+			return { type: "Block", statements };
+		}
+		case ASTNodeType_ExpressionStatement: {
+			const has = dv.getUint16(off, true);
+			off += 2;
+			return { type: "ExpressionStatement", expression: has === 1 ? readExprNR() : null };
+		}
+		case ASTNodeType_VariableDeclarationStatement: {
+			const variable = readVarDeclNR();
+			const noInit = dv.getInt32(off, true);
+			off += 4;
 			return {
 				type: "VariableDeclarationStatement",
 				variables: [variable],
-				initialValue,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
+				initialValue: noInit === 0 ? readExprNR() : null,
 			};
-		} else if (kind === ASTNodeType_VariableDeclarationTupleStatement) {
-			const count = this.popU32();
-
-			const array = [];
-			for (let i = 0; i < count; i++) {
-				const hasDeclaration = this.popU32();
-				if (hasDeclaration === 1) {
-					const decl = this.popVariableDeclarationTupleStatementOrder();
-					array.push(decl);
-				} else {
-					array.push(null);
-				}
+		}
+		case ASTNodeType_IfStatement: {
+			const condition = readExprNR();
+			const trueBody = readStmtNR();
+			const hasFalse = dv.getInt32(off, true);
+			off += 4;
+			const falseBody = hasFalse !== 0 ? readStmtNR() : null;
+			return { type: "IfStatement", condition, trueBody, falseBody };
+		}
+		case ASTNodeType_ReturnStatement: {
+			const has = dv.getUint16(off, true);
+			off += 2;
+			return { type: "ReturnStatement", expression: has === 1 ? readExprNR() : null };
+		}
+		case ASTNodeType_YulBlockStatement: {
+			const n = dv.getInt32(off, true);
+			off += 4;
+			let operations;
+			if (n === 0) {
+				operations = [];
+			} else {
+				operations = new Array(n);
+				for (let i = 0; i < n; i++) operations[i] = readStmtNR();
 			}
-
-			const initialValue = this.popExpression();
-
+			return { type: "AssemblyBlock", operations };
+		}
+		case ASTNodeType_YulVariableAssignment: {
+			const n = dv.getInt32(off, true);
+			off += 4;
+			const names = n === 0 ? [] : new Array(n);
+			for (let i = 0; i < n; i++) names[i] = readYulExprNR();
+			const hasVal = dv.getUint16(off, true);
+			off += 2;
 			return {
-				type: "VariableDeclarationStatement",
-				variables: array,
-				initialValue,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
+				type: "AssemblyAssignment",
+				names,
+				expression: hasVal === 1 ? readYulExprNR() : null,
 			};
-		} else if (kind === ASTNodeType_WhileStatement) {
-			const condition = this.popExpression();
-			const body = this.popStatement();
-
+		}
+		case ASTNodeType_YulFunctionCallExpression: {
+			const functionName = readStr();
+			const n = dv.getInt32(off, true);
+			off += 4;
+			let args;
+			if (n === 0) {
+				args = [];
+			} else {
+				args = new Array(n);
+				for (let i = 0; i < n; i++) args[i] = readYulExprNR();
+			}
+			return { type: "AssemblyCall", functionName, arguments: args };
+		}
+		case ASTNodeType_YulVariableDeclaration: {
+			const n = dv.getInt32(off, true);
+			off += 4;
+			const names = n === 0 ? [] : new Array(n);
+			for (let i = 0; i < n; i++) names[i] = readIdentNR();
+			const hasVal = dv.getUint16(off, true);
+			off += 2;
 			return {
-				type: "WhileStatement",
-				condition,
+				type: "AssemblyLocalDefinition",
+				names,
+				expression: hasVal === 1 ? readYulExprNR() : null,
+			};
+		}
+		case ASTNodeType_YulIfStatement: {
+			const condition = readYulExprNR();
+			const body = readStmtNR();
+			return { type: "AssemblyIf", condition, body };
+		}
+		case ASTNodeType_AssemblyStatement: {
+			const isEVMAsm = dv.getUint16(off, true) === 1;
+			const flagCount = dv.getUint16(off + 2, true);
+			off += 4;
+			let flags;
+			if (flagCount === 0) {
+				flags = [];
+			} else {
+				flags = new Array(flagCount);
+				for (let i = 0; i < flagCount; i++) flags[i] = readStr();
+			}
+			const body = readStmtNR();
+			return {
+				type: "InlineAssemblyStatement",
+				language: isEVMAsm ? "evmasm" : null,
+				flags,
 				body,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
 			};
-		} else if (kind === ASTNodeType_DoWhileStatement) {
-			const condition = this.popExpression();
-			const body = this.popStatement();
-
-			return {
-				type: "DoWhileStatement",
-				condition,
-				body,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_ForStatement) {
-			const hasInit = this.popU16() == 1;
-			const initExpression = hasInit ? this.popStatement() : null;
-			const hasCondition = this.popU16() == 1;
-			const conditionExpression = hasCondition ? this.popExpression() : null;
-			const loopExpression = this.popStatement();
-			loopExpression.range = undefined;
-			const body = this.popStatement();
-
+		}
+		case ASTNodeType_RevertStatement:
+			return { type: "RevertStatement", revertCall: readExprNR() };
+		case ASTNodeType_EmitStatement:
+			return { type: "EmitStatement", eventCall: readExprNR() };
+		case ASTNodeType_UncheckedBlockStatement:
+			return { type: "UncheckedStatement", block: readStmtNR() };
+		case ASTNodeType_ForStatement: {
+			const hasInit = dv.getUint16(off, true) === 1;
+			off += 2;
+			const initExpression = hasInit ? readStmtNR() : null;
+			const hasCond = dv.getUint16(off, true) === 1;
+			off += 2;
+			const conditionExpression = hasCond ? readExprNR() : null;
+			const loopExpression = readStmtNR();
+			const body = readStmtNR();
 			return {
 				type: "ForStatement",
 				initExpression,
 				conditionExpression,
 				loopExpression,
 				body,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
 			};
-		} else if (kind === ASTNodeType_BreakStatement) {
-			return {
-				type: "BreakStatement",
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_ContinueStatement) {
-			return {
-				type: "ContinueStatement",
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_RevertStatement) {
-			const revertCall = this.popExpression();
+		}
+		default:
+			return readStmtColdNR(kind);
+	}
+}
 
+function readStmtColdNR(kind) {
+	switch (kind) {
+		case ASTNodeType_VariableDeclarationTupleStatement: {
+			const n = dv.getInt32(off, true);
+			off += 4;
+			const variables = n === 0 ? [] : new Array(n);
+			for (let i = 0; i < n; i++) {
+				const has = dv.getInt32(off, true);
+				off += 4;
+				variables[i] = has === 1 ? readVarDeclTupleNR() : null;
+			}
 			return {
-				type: "RevertStatement",
-				revertCall,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
+				type: "VariableDeclarationStatement",
+				variables,
+				initialValue: readExprNR(),
 			};
-		} else if (kind === ASTNodeType_EmitStatement) {
-			const eventCall = this.popExpression();
-
-			return {
-				type: "EmitStatement",
-				eventCall,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_TryStatement) {
-			const expression = this.popExpression();
-			const returnParameters = this.popFunctionParameters();
-			const body = this.popStatement();
-
-			const catchCount = this.popU32();
-			const catchClauses = [];
+		}
+		case ASTNodeType_WhileStatement:
+			return { type: "WhileStatement", condition: readExprNR(), body: readStmtNR() };
+		case ASTNodeType_DoWhileStatement:
+			return { type: "DoWhileStatement", condition: readExprNR(), body: readStmtNR() };
+		case ASTNodeType_BreakStatement:
+			return { type: "BreakStatement" };
+		case ASTNodeType_ContinueStatement:
+			return { type: "ContinueStatement" };
+		case ASTNodeType_TryStatement: {
+			const expression = readExprNR();
+			const returnParameters = readParamsNR();
+			const body = readStmtNR();
+			const catchCount = dv.getInt32(off, true);
+			off += 4;
+			const catchClauses = catchCount === 0 ? [] : new Array(catchCount);
 			for (let i = 0; i < catchCount; i++) {
-				const kind = this.popU32();
-				const startOffset = this.popU32();
-				const endOffset = this.popU32();
-				const identifier = this.popString();
-				const catchParams = this.popFunctionParameters();
-				const catchBody = this.popStatement();
-				catchClauses.push({
+				off += 12; // kind + start + end
+				const identifier = readStr();
+				const catchParams = readParamsNR();
+				const catchBody = readStmtNR();
+				catchClauses[i] = {
 					type: "CatchClause",
 					isReasonStringType: identifier === "Error",
 					kind: identifier,
 					parameters: catchParams,
 					body: catchBody,
-					range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-				});
+				};
 			}
-
-			return {
-				type: "TryStatement",
-				expression,
-				returnParameters,
-				body,
-				catchClauses,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_AssemblyStatement) {
-			const isEVMAsm = this.popU16() === 1;
-			const flagCount = this.popU16();
-			const flags = [];
-			for (let i = 0; i < flagCount; i++) {
-				flags.push(this.popString());
-			}
-			const body = this.popStatement();
-
-			return {
-				type: "InlineAssemblyStatement",
-				language: isEVMAsm ? "evmasm" : null,
-				flags,
-				body,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_YulBlockStatement) {
-			const count = this.popU32();
-			const operations = [];
-			for (let i = 0; i < count; i++) {
-				operations.push(this.popStatement());
-			}
-			return {
-				type: "AssemblyBlock",
-				operations,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_YulVariableDeclaration) {
-			const count = this.popU32();
-			const names = [];
-			for (let i = 0; i < count; i++) {
-				names.push(this.popStringIdentifier());
-			}
-			const hasValue = this.popU16() === 1;
-			const value = hasValue ? this.popYulExpression() : null;
-
-			return {
-				type: "AssemblyLocalDefinition",
-				names,
-				expression: value,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_YulVariableAssignment) {
-			const count = this.popU32();
-			const names = [];
-			for (let i = 0; i < count; i++) {
-				names.push(this.popYulExpression());
-			}
-			const hasValue = this.popU16() === 1;
-			const value = hasValue ? this.popYulExpression() : null;
-
-			return {
-				type: "AssemblyAssignment",
-				names,
-				expression: value,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_YulFunctionCallExpression) {
-			const functionName = this.popString();
-			const argCount = this.popU32();
-			const args = [];
-			for (let i = 0; i < argCount; i++) {
-				args.push(this.popYulExpression());
-			}
-			return {
-				type: "AssemblyCall",
-				functionName,
-				arguments: args,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_YulIfStatement) {
-			const expression = this.popYulExpression();
-			const body = this.popStatement();
-
-			return {
-				type: "AssemblyIf",
-				condition: expression,
-				body,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_YulForStatement) {
-			const pre = this.popStatement();
-			const condition = this.popYulExpression();
-			const post = this.popStatement();
-			const body = this.popStatement();
-
-			return {
-				type: "AssemblyFor",
-				pre,
-				condition,
-				post,
-				body,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_YulFunctionDefinition) {
-			const identifier = this.popString();
-			const parameterCount = this.popU32();
-			const parameters = [];
-			for (let i = 0; i < parameterCount; i++) {
-				parameters.push(this.popStringIdentifier());
-			}
-			const returnCount = this.popU32();
-			const returns = [];
-			for (let i = 0; i < returnCount; i++) {
-				returns.push(this.popStringIdentifier());
-			}
-			const body = this.popStatement();
-
+			return { type: "TryStatement", expression, returnParameters, body, catchClauses };
+		}
+		case ASTNodeType_YulForStatement: {
+			const pre = readStmtNR();
+			const condition = readYulExprNR();
+			const post = readStmtNR();
+			const body = readStmtNR();
+			return { type: "AssemblyFor", pre, condition, post, body };
+		}
+		case ASTNodeType_YulFunctionDefinition: {
+			const name = readStr();
+			const pCount = dv.getInt32(off, true);
+			off += 4;
+			const args = pCount === 0 ? [] : new Array(pCount);
+			for (let i = 0; i < pCount; i++) args[i] = readIdentNR();
+			const rCount = dv.getInt32(off, true);
+			off += 4;
+			const returnArguments = rCount === 0 ? [] : new Array(rCount);
+			for (let i = 0; i < rCount; i++) returnArguments[i] = readIdentNR();
+			const body = readStmtNR();
 			return {
 				type: "AssemblyFunctionDefinition",
-				name: identifier,
-				arguments: parameters,
-				returnArguments: returns,
+				name,
+				arguments: args,
+				returnArguments,
 				body,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
 			};
-		} else if (kind === ASTNodeType_YulSwitchStatement) {
-			const expression = this.popYulExpression();
-			const count = this.popU32();
-			const cases = [];
+		}
+		case ASTNodeType_YulSwitchStatement: {
+			const expression = readYulExprNR();
+			const count = dv.getInt32(off, true);
+			off += 4;
+			const cases = new Array(count);
 			for (let i = 0; i < count; i++) {
-				const kind = this.popU32();
-				const startOffset = this.popU32();
-				const endOffset = this.popU32();
-				cases.push({
-					type: "AssemblyCase",
-					block: this.popStatement(),
-					value: this.popYulExpression(),
-					default: false,
-					range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-				});
+				off += 12;
+				const block = readStmtNR();
+				const value = readYulExprNR();
+				cases[i] = { type: "AssemblyCase", block, value, default: false };
 			}
-			const hasDefault = this.popU16() === 1;
+			const hasDefault = dv.getUint16(off, true) === 1;
+			off += 2;
 			if (hasDefault) {
-				const kind = this.popU32();
-				const startOffset = this.popU32();
-				const endOffset = this.popU32();
-
+				off += 12;
 				cases.push({
 					type: "AssemblyCase",
-					block: this.popStatement(),
+					block: readStmtNR(),
 					value: null,
 					default: true,
-					range: this.includeByteRange ? [startOffset, endOffset] : undefined,
 				});
 			}
-
-			return {
-				type: "AssemblySwitch",
-				expression,
-				cases,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_YulLeaveStatement) {
-			return {
-				type: "Identifier",
-				name: "leave",
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_YulContinueStatement) {
-			return {
-				type: "Continue",
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_YulBreakStatement) {
-			return {
-				type: "Break",
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else {
+			return { type: "AssemblySwitch", expression, cases };
+		}
+		case ASTNodeType_YulLeaveStatement:
+			return { type: "Identifier", name: "leave" };
+		case ASTNodeType_YulContinueStatement:
+			return { type: "Continue" };
+		case ASTNodeType_YulBreakStatement:
+			return { type: "Break" };
+		default:
 			throw new Error("Unknown/Unsupported statement kind " + kind);
-		}
 	}
+}
 
-	popFunctionParameters() {
-		const paramCount = this.popU32();
-		if (paramCount === 0xffffffff) {
-			return null;
-		}
-		if (paramCount === 0) {
-			return [];
-		}
-		const params = [];
-		for (let i = 0; i < paramCount; i++) {
-			params.push(this.popVariableDeclaration());
-		}
-		return params;
-	}
+function readASTNodeNR() {
+	const kind = dv.getInt32(off, true);
+	off += 12;
+	switch (kind) {
+		case ASTNodeType_FunctionDefinition:
+		case ASTNodeType_FallbackFunction:
+		case ASTNodeType_ReceiveFunction: {
+			let name = readStr();
+			if (name === null) name = "";
+			const isFallback = kind === ASTNodeType_FallbackFunction || name === "";
+			if (kind !== ASTNodeType_FunctionDefinition) name = null;
+			const isReceiveEther = kind === ASTNodeType_ReceiveFunction;
 
-	popASTNode() {
-		const kind = this.popU32();
-		const startOffset = this.popU32();
-		const endOffset = this.popU32();
-
-		if (kind === ASTNodeType_SourceUnit) {
-			return {
-				...this.popSourceUnit(),
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_Pragma) {
-			const name = this.popString();
-			const value = this.popString();
-			return {
-				type: "PragmaDirective",
-				name,
-				value,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_Import) {
-			const pathLiteral = this.popStringLiteral();
-			const unitAliasIdentifier = this.popStringIdentifier();
-			const symbolsCount = this.popU32();
-
-			let aliases = [];
-			let aliasesIdentifiers = [];
-
-			if (symbolsCount === 0) {
-				aliases = null;
-				aliasesIdentifiers = null;
-			}
-
-			for (let i = 0; i < symbolsCount; i++) {
-				const symbolIdentifier = this.popStringIdentifier();
-				const aliasIdentifier = this.popStringIdentifier();
-				aliases.push([
-					symbolIdentifier?.name ?? null,
-					aliasIdentifier?.name ?? null,
-				]);
-				aliasesIdentifiers.push([symbolIdentifier, aliasIdentifier]);
-			}
-
-			return {
-				type: "ImportDirective",
-				path: pathLiteral.value,
-				pathLiteral,
-				unitAlias: unitAliasIdentifier?.name ?? null,
-				unitAliasIdentifier,
-				symbolAliases: aliases,
-				symbolAliasesIdentifiers: aliasesIdentifiers,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_Using) {
-			const count = this.popU32();
-			const idents = [];
-			for (let i = 0; i < count; i++) {
-				idents.push(this.popType().namePath);
-			}
-
-			const operatorCount = this.popU32();
-			const operators = [];
-			for (let i = 0; i < operatorCount; i++) {
-				operators.push(Deserializer.operatorStrings[this.popU16() - 68]);
-			}
-
-			const hasForType = this.popU16();
-			let typeName = null;
-			if (hasForType === 1) {
-				typeName = this.popType();
-			}
-			const isGlobal = this.popU16() === 1;
-			const isLibrary = this.popU16() === 1;
-
-			return {
-				type: "UsingForDeclaration",
-				isGlobal,
-				typeName,
-				libraryName: isLibrary ? idents[0] : null,
-				functions: !isLibrary ? idents : [],
-				operators: !isLibrary ? operators : [],
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_EnumDefinition) {
-			const name = this.popString();
-
-			const membersCount = this.popU32();
-			const members = [];
-			for (let i = 0; i < membersCount; i++) {
-				members.push(this.popStringEnumValue());
-			}
-
-			return {
-				type: "EnumDefinition",
-				name,
-				members,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_StructDefinition) {
-			const name = this.popString();
-			const membersCount = this.popU32();
-			const members = [];
-			for (let i = 0; i < membersCount; i++) {
-				members.push(this.popVariableDeclaration());
-			}
-
-			return {
-				type: "StructDefinition",
-				name,
-				members,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_Error) {
-			const name = this.popString();
-			const paramCount = this.popU32();
-			const params = [];
-			for (let i = 0; i < paramCount; i++) {
-				params.push(this.popVariableDeclaration());
-			}
-
-			return {
-				type: "CustomErrorDefinition",
-				name,
-				parameters: params,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_Event) {
-			const name = this.popString();
-			const isAnonymous = this.popU32() === 1;
-			const paramCount = this.popU32();
-			const params = [];
-			for (let i = 0; i < paramCount; i++) {
-				params.push(this.popVariableDeclarationEventOrder());
-			}
-
-			return {
-				type: "EventDefinition",
-				name,
-				parameters: params,
-				isAnonymous,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_Typedef) {
-			const name = this.popString();
-			const type = this.popType();
-
-			return {
-				type: "TypeDefinition",
-				name,
-				definition: type,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_ConstVariable) {
-			const name = this.popString();
-			const typeName = this.popType();
-			const initialValue = this.popExpression();
-
-			return {
-				type: "FileLevelConstant",
-				typeName,
-				name,
-				initialValue,
-				isDeclaredConst: true,
-				isImmutable: false,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (kind === ASTNodeType_StateVariableDeclaration) {
-			const identifier = this.popStringIdentifier();
-			const typeName = this.popType();
-			const visibility = this.popU16();
-			const mutability = this.popU16();
-			const isOverride = this.popU16();
+			const parameters = readParamsNR();
+			const visibility = dv.getUint16(off, true);
+			const stateMutability = dv.getUint16(off + 2, true);
+			const isVirtual = dv.getUint16(off + 4, true);
+			const isOverride = dv.getUint16(off + 6, true);
+			off += 8;
 			let override = null;
 			if (isOverride === 1) {
-				override = [];
-				const count = this.popU32();
-				for (let i = 0; i < count; i++) {
-					override.push(this.popType());
+				const n = dv.getInt32(off, true);
+				off += 4;
+				override = n === 0 ? [] : new Array(n);
+				for (let i = 0; i < n; i++) override[i] = readTypeNR();
+			}
+			const returnParameters = readParamsNR();
+			const modCount = dv.getInt32(off, true);
+			off += 4;
+			let modifiers;
+			if (modCount === 0) {
+				modifiers = [];
+			} else {
+				modifiers = new Array(modCount);
+				for (let i = 0; i < modCount; i++) {
+					off += 12;
+					const mName = readTypeNR().namePath;
+					const mArgs = readCallArgsOnlyNR();
+					modifiers[i] = { type: "ModifierInvocation", name: mName, arguments: mArgs };
 				}
 			}
-			const hasExpression = this.popU32();
+			const hasBody = dv.getInt32(off, true);
+			off += 4;
+			const body = hasBody !== 0 ? readStmtNR() : null;
+			return {
+				type: "FunctionDefinition",
+				name,
+				parameters,
+				returnParameters,
+				body,
+				visibility: VISIBILITY[visibility],
+				modifiers,
+				override,
+				isConstructor: false,
+				isReceiveEther,
+				isFallback,
+				isVirtual: isVirtual === 1,
+				stateMutability: STATE_MUT[stateMutability],
+			};
+		}
 
-			let expression = null;
-			if (hasExpression === 1) {
-				expression = this.popExpression();
+		case ASTNodeType_StateVariableDeclaration: {
+			const identifier = readIdentNR();
+			const typeName = readTypeNR();
+			const visibility = dv.getUint16(off, true);
+			const mutability = dv.getUint16(off + 2, true);
+			const isOverride = dv.getUint16(off + 4, true);
+			off += 6;
+			let override = null;
+			if (isOverride === 1) {
+				const n = dv.getInt32(off, true);
+				off += 4;
+				override = n === 0 ? [] : new Array(n);
+				for (let i = 0; i < n; i++) override[i] = readTypeNR();
 			}
-
+			const hasExpr = dv.getInt32(off, true);
+			off += 4;
+			const expression = hasExpr === 1 ? readExprNR() : null;
 			return {
 				type: "StateVariableDeclaration",
 				variables: [
@@ -1296,7 +956,7 @@ class Deserializer {
 						name: identifier.name,
 						identifier,
 						expression,
-						visibility: Deserializer.variableVisibilityString[visibility],
+						visibility: VAR_VISIBILITY[visibility],
 						isStateVar: true,
 						isDeclaredConst: mutability === 1,
 						isIndexed: false,
@@ -1304,221 +964,1455 @@ class Deserializer {
 						isTransient: mutability === 3,
 						override,
 						storageLocation: null,
-						range: this.includeByteRange ? [startOffset, endOffset] : undefined,
 					},
 				],
 				initialValue: expression,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
 			};
-		} else if (
-			kind === ASTNodeType_FunctionDefinition ||
-			kind === ASTNodeType_FallbackFunction ||
-			kind === ASTNodeType_ReceiveFunction
-		) {
-			let name = this.popString() ?? "";
-			name = kind === ASTNodeType_FunctionDefinition ? name : null;
-			const isFallback = kind === ASTNodeType_FallbackFunction || name === ""
-			const isReceiveEther = kind === ASTNodeType_ReceiveFunction;
+		}
 
-			const parameters = this.popFunctionParameters();
-			const visibility = this.popU16();
-			const stateMutability = this.popU16();
-			const isVirtual = this.popU16();
-			const isOverride = this.popU16();
-			let override = null;
-			if (isOverride === 1) {
-				override = [];
-				const count = this.popU32();
-				for (let i = 0; i < count; i++) {
-					override.push(this.popType());
-				}
-			}
-
-			const returnParameters = this.popFunctionParameters();
-			const modifierCount = this.popU32();
-			const modifiers = [];
-			for (let i = 0; i < modifierCount; i++) {
-				const kind = this.popU32();
-				const startOffset = this.popU32();
-				const endOffset = this.popU32();
-				const name = this.popType().namePath;
-				const [args, names] = this.popCallArgumentList();
-
-				modifiers.push({
-					type: "ModifierInvocation",
-					name,
-					arguments: args,
-					range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-				});
-			}
-
-			const hasBody = this.popU32();
-			let body = null;
-			if (hasBody) {
-				body = this.popStatement();
-			}
-
+		case ASTNodeType_ConstVariable: {
+			const name = readStr();
+			const typeName = readTypeNR();
+			const initialValue = readExprNR();
 			return {
-				type: "FunctionDefinition",
+				type: "FileLevelConstant",
+				typeName,
 				name,
-				parameters,
-				returnParameters,
-				body,
-				visibility: Deserializer.visibilityString[visibility],
-				modifiers,
-				override,
-				isConstructor: false,
-				isReceiveEther,
-				isFallback,
-				isVirtual: isVirtual == 1,
-				stateMutability: Deserializer.stateMutabilityString[stateMutability],
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
+				initialValue,
+				isDeclaredConst: true,
+				isImmutable: false,
 			};
-		} else if (kind === ASTNodeType_ModifierDefinition) {
-			const name = this.popString();
-			const parameters = this.popFunctionParameters();
-			const isVirtual = this.popU16();
-			const isOverride = this.popU16();
-			let override = null;
-			if (isOverride === 1) {
-				override = [];
-				const count = this.popU32();
-				for (let i = 0; i < count; i++) {
-					override.push(this.popType());
+		}
+
+		case ASTNodeType_Event: {
+			const name = readStr();
+			const isAnonymous = dv.getInt32(off, true) === 1;
+			const paramCount = dv.getInt32(off + 4, true);
+			off += 8;
+			const parameters = paramCount === 0 ? [] : new Array(paramCount);
+			for (let i = 0; i < paramCount; i++) parameters[i] = readVarDeclEventNR();
+			return { type: "EventDefinition", name, parameters, isAnonymous };
+		}
+
+		case ASTNodeType_ContractDefinition:
+		case ASTNodeType_LibraryDefinition:
+		case ASTNodeType_InterfaceDefinition:
+		case ASTNodeType_AbstractContractDefinition: {
+			const name = readStr();
+			const baseCount = dv.getInt32(off, true);
+			off += 4;
+			const baseContracts = baseCount === 0 ? [] : new Array(baseCount);
+			for (let i = 0; i < baseCount; i++) baseContracts[i] = readASTNodeNR();
+			const hasLayout = dv.getInt32(off, true);
+			off += 4;
+			const storageLayout = hasLayout !== 0 ? readExprNR() : undefined;
+			const subCount = dv.getInt32(off, true);
+			off += 4;
+			const subNodes = subCount === 0 ? [] : new Array(subCount);
+			for (let i = 0; i < subCount; i++) {
+				const node = readASTNodeNR();
+				if (node.type === "FunctionDefinition" && node.name === name) {
+					node.isConstructor = true;
 				}
+				subNodes[i] = node;
 			}
-
-			const hasBody = this.popU32();
-			let body = null;
-			if (hasBody) {
-				body = this.popStatement();
-			}
-
-			return {
-				type: "ModifierDefinition",
-				name,
-				parameters,
-				body,
-				isVirtual: isVirtual == 1,
-				override,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-			};
-		} else if (
-			kind === ASTNodeType_ContractDefinition ||
-			kind === ASTNodeType_LibraryDefinition ||
-			kind === ASTNodeType_InterfaceDefinition ||
-			kind === ASTNodeType_AbstractContractDefinition
-		) {
-			const name = this.popString();
-			const baseContractCount = this.popU32();
-			const baseContracts = [];
-
-			for (let i = 0; i < baseContractCount; i++) {
-				baseContracts.push(this.popASTNode());
-			}
-
-			const hasLayout = this.popU32();
-			let storageLayout = undefined;
-			if (hasLayout) {
-				storageLayout = this.popExpression();
-			}
-
-			const subNodeCount = this.popU32();
-			const subNodes = [];
-
-			for (let i = 0; i < subNodeCount; i++) {
-                const node = this.popASTNode()
-                if(node.type === "FunctionDefinition") {
-                    if(node.name === name) {
-                        node.isConstructor = true;
-                    }
-                }
-				subNodes.push(node);
-			}
-
 			return {
 				type: "ContractDefinition",
 				name,
 				baseContracts,
 				subNodes,
-				kind: Deserializer.contractKindMap[kind],
+				kind: CONTRACT_KIND[kind],
 				storageLayout,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
 			};
-		} else if (kind === ASTNodeType_ConstructorDefinition) {
-			const parameters = this.popFunctionParameters();
-			const visibility = this.popU16();
-			const stateMutability = this.popU16();
+		}
 
-			const modifierCount = this.popU32();
-			const modifiers = [];
-			for (let i = 0; i < modifierCount; i++) {
-				const kind = this.popU32();
-				const startOffset = this.popU32();
-				const endOffset = this.popU32();
-				const name = this.popType().namePath;
-				const [args, names] = this.popCallArgumentList();
+		case ASTNodeType_StructDefinition: {
+			const name = readStr();
+			const n = dv.getInt32(off, true);
+			off += 4;
+			const members = n === 0 ? [] : new Array(n);
+			for (let i = 0; i < n; i++) members[i] = readVarDeclNR();
+			return { type: "StructDefinition", name, members };
+		}
 
-				modifiers.push({
-					type: "ModifierInvocation",
-					name,
-					arguments: args,
-					range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-				});
+		case ASTNodeType_Error: {
+			const name = readStr();
+			const n = dv.getInt32(off, true);
+			off += 4;
+			const parameters = n === 0 ? [] : new Array(n);
+			for (let i = 0; i < n; i++) parameters[i] = readVarDeclNR();
+			return { type: "CustomErrorDefinition", name, parameters };
+		}
+
+		default:
+			return readASTNodeColdNR(kind);
+	}
+}
+
+function readASTNodeColdNR(kind) {
+	switch (kind) {
+		case ASTNodeType_Pragma:
+			return { type: "PragmaDirective", name: readStr(), value: readStr() };
+
+		case ASTNodeType_Import: {
+			const pathLiteral = readStrLitNR();
+			const unitAliasIdentifier = readIdentNR();
+			const n = dv.getInt32(off, true);
+			off += 4;
+			let symbolAliases = null;
+			let symbolAliasesIdentifiers = null;
+			if (n > 0) {
+				symbolAliases = new Array(n);
+				symbolAliasesIdentifiers = new Array(n);
+				for (let i = 0; i < n; i++) {
+					const sym = readIdentNR();
+					const alias = readIdentNR();
+					symbolAliases[i] = [sym !== null ? sym.name : null, alias !== null ? alias.name : null];
+					symbolAliasesIdentifiers[i] = [sym, alias];
+				}
 			}
-			const body = this.popStatement();
+			return {
+				type: "ImportDirective",
+				path: pathLiteral.value,
+				pathLiteral,
+				unitAlias: unitAliasIdentifier !== null ? unitAliasIdentifier.name : null,
+				unitAliasIdentifier,
+				symbolAliases,
+				symbolAliasesIdentifiers,
+			};
+		}
 
+		case ASTNodeType_Using: {
+			const count = dv.getInt32(off, true);
+			off += 4;
+			const idents = count === 0 ? [] : new Array(count);
+			for (let i = 0; i < count; i++) idents[i] = readTypeNR().namePath;
+			const opCount = dv.getInt32(off, true);
+			off += 4;
+			const operators = opCount === 0 ? [] : new Array(opCount);
+			for (let i = 0; i < opCount; i++) {
+				operators[i] = OP_STR[dv.getUint16(off, true) - 68];
+				off += 2;
+			}
+			const hasForType = dv.getUint16(off, true);
+			off += 2;
+			const typeName = hasForType === 1 ? readTypeNR() : null;
+			const isGlobal = dv.getUint16(off, true) === 1;
+			const isLibrary = dv.getUint16(off + 2, true) === 1;
+			off += 4;
+			return {
+				type: "UsingForDeclaration",
+				isGlobal,
+				typeName,
+				libraryName: isLibrary ? idents[0] : null,
+				functions: !isLibrary ? idents : [],
+				operators: !isLibrary ? operators : [],
+			};
+		}
+
+		case ASTNodeType_EnumDefinition: {
+			const name = readStr();
+			const n = dv.getInt32(off, true);
+			off += 4;
+			const members = n === 0 ? [] : new Array(n);
+			for (let i = 0; i < n; i++) members[i] = readEnumValNR();
+			return { type: "EnumDefinition", name, members };
+		}
+
+		case ASTNodeType_Typedef:
+			return { type: "TypeDefinition", name: readStr(), definition: readTypeNR() };
+
+		case ASTNodeType_ModifierDefinition: {
+			const name = readStr();
+			const parameters = readParamsNR();
+			const isVirtual = dv.getUint16(off, true);
+			const isOverride = dv.getUint16(off + 2, true);
+			off += 4;
+			let override = null;
+			if (isOverride === 1) {
+				const n = dv.getInt32(off, true);
+				off += 4;
+				override = n === 0 ? [] : new Array(n);
+				for (let i = 0; i < n; i++) override[i] = readTypeNR();
+			}
+			const hasBody = dv.getInt32(off, true);
+			off += 4;
+			const body = hasBody !== 0 ? readStmtNR() : null;
+			return {
+				type: "ModifierDefinition",
+				name,
+				parameters,
+				body,
+				isVirtual: isVirtual === 1,
+				override,
+			};
+		}
+
+		case ASTNodeType_ConstructorDefinition: {
+			const parameters = readParamsNR();
+			const visibility = dv.getUint16(off, true);
+			const stateMutability = dv.getUint16(off + 2, true);
+			const modCount = dv.getInt32(off + 4, true);
+			off += 8;
+			const modifiers = modCount === 0 ? [] : new Array(modCount);
+			for (let i = 0; i < modCount; i++) {
+				off += 12;
+				const mName = readTypeNR().namePath;
+				const mArgs = readCallArgsOnlyNR();
+				modifiers[i] = { type: "ModifierInvocation", name: mName, arguments: mArgs };
+			}
+			const body = readStmtNR();
 			return {
 				type: "FunctionDefinition",
 				name: null,
 				parameters,
 				returnParameters: null,
 				body,
-				visibility: Deserializer.visibilityString[visibility],
+				visibility: VISIBILITY[visibility],
 				modifiers,
 				override: null,
 				isConstructor: true,
 				isReceiveEther: false,
 				isFallback: false,
 				isVirtual: false,
-				stateMutability: Deserializer.stateMutabilityString[stateMutability],
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
+				stateMutability: STATE_MUT[stateMutability],
 			};
-		} else if (kind === ASTNodeType_InheritanceSpecifier) {
-			const identifier = this.popType();
-			const [args, names] = this.popCallArgumentList();
+		}
 
+		case ASTNodeType_InheritanceSpecifier:
 			return {
 				type: "InheritanceSpecifier",
-				baseName: identifier,
-				arguments: args,
-				range: this.includeByteRange ? [startOffset, endOffset] : undefined,
+				baseName: readTypeNR(),
+				arguments: readCallArgsOnlyNR(),
 			};
-		} else {
+
+		case ASTNodeType_SourceUnit:
+			return readSourceUnitNR();
+
+		default:
 			throw new Error(`Unknown/Unsupported ASTNode kind: ${kind}`);
+	}
+}
+
+function readSourceUnitNR() {
+	const kind = dv.getInt32(off, true);
+	off += 12;
+	if (kind !== ASTNodeType_SourceUnit) {
+		throw new Error("Invalid SourceUnit type");
+	}
+	const n = dv.getInt32(off, true);
+	off += 4;
+	const children = new Array(n);
+	for (let i = 0; i < n; i++) children[i] = readASTNodeNR();
+	return { type: "SourceUnit", children };
+}
+
+// ============================================================================
+// WITH-RANGE DECODER (options.range === true: Smi ranges, allocation folding)
+// ============================================================================
+
+function readIdentR() {
+	const o = dv.getInt32(off, true);
+	const l = dv.getInt32(off + 4, true);
+	off += 8;
+	if (o === -1) return null;
+	let name;
+	if (l === 1) {
+		const c = src.charCodeAt(o);
+		name = c < 128 ? CHAR1[c] : src.substring(o, o + 1);
+	} else {
+		name = src.substring(o, o + l);
+	}
+	return { type: "Identifier", name, range: [o, o + l - 1] };
+}
+
+function readEnumValR() {
+	const o = dv.getInt32(off, true);
+	const l = dv.getInt32(off + 4, true);
+	off += 8;
+	if (o === -1) return null;
+	return { type: "EnumValue", name: src.substring(o, o + l), range: [o, o + l - 1] };
+}
+
+function readStrLitR() {
+	const o = dv.getInt32(off, true);
+	const l = dv.getInt32(off + 4, true);
+	off += 8;
+	const str = src.substring(o, o + l);
+	return {
+		type: "StringLiteral",
+		value: str,
+		parts: [str],
+		isUnicode: [false],
+		range: [o - 1, o + l],
+	};
+}
+
+function readTypeR() {
+	const kind = dv.getInt32(off, true);
+	const s = dv.getInt32(off + 4, true);
+	const e = dv.getInt32(off + 8, true);
+	off += 12;
+	switch (kind) {
+		case ASTNodeType_BaseType: {
+			const name = readBaseTypeName();
+			const payable = dv.getInt32(off, true);
+			off += 4;
+			return {
+				type: "ElementaryTypeName",
+				name,
+				stateMutability: payable === 0 ? null : "payable",
+				range: [s, e],
+			};
 		}
+		case ASTNodeType_IdentifierPath: {
+			const n = dv.getInt32(off, true);
+			off += 4;
+			let namePath;
+			if (n === 1) {
+				namePath = readStr();
+			} else if (n === 2) {
+				namePath = readStr() + "." + readStr();
+			} else {
+				namePath = "";
+				for (let i = 0; i < n; i++) {
+					if (i > 0) namePath += ".";
+					namePath += readStr();
+				}
+			}
+			return { type: "UserDefinedTypeName", namePath, range: [s, e] };
+		}
+		case ASTNodeType_ArrayType: {
+			const baseTypeName = readTypeR();
+			const hasLen = dv.getInt32(off, true);
+			off += 4;
+			const length = hasLen === 1 ? readExprR() : null;
+			return { type: "ArrayTypeName", baseTypeName, length, range: [s, e] };
+		}
+		case ASTNodeType_MappingType: {
+			const keyType = readTypeR();
+			const keyName = readIdentR();
+			const valueType = readTypeR();
+			const valueName = readIdentR();
+			return { type: "Mapping", keyType, keyName, valueType, valueName, range: [s, e] };
+		}
+		case ASTNodeType_FunctionType: {
+			const parameterTypes = readParamsR();
+			const returnTypes = readParamsR();
+			const visibility = dv.getUint16(off, true);
+			const stateMutability = dv.getUint16(off + 2, true);
+			off += 4;
+			return {
+				type: "FunctionTypeName",
+				parameterTypes,
+				returnTypes,
+				visibility: VISIBILITY[visibility],
+				stateMutability: STATE_MUT[stateMutability],
+				range: [s, e],
+			};
+		}
+		default:
+			throw new Error(`Unknown/Unsupported type kind: ${kind}`);
+	}
+}
+
+function readVarDeclR() {
+	const s = dv.getInt32(off + 4, true);
+	const e = dv.getInt32(off + 8, true);
+	off += 12;
+	const typeName = readTypeR();
+	const identifier = readIdentR();
+	const dataLocation = dv.getInt32(off, true);
+	off += 4;
+	return {
+		type: "VariableDeclaration",
+		typeName,
+		name: identifier !== null ? identifier.name : null,
+		identifier,
+		storageLocation: STORAGE_LOC[dataLocation],
+		isStateVar: false,
+		isIndexed: dataLocation === 4,
+		expression: null,
+		range: [s, e],
+	};
+}
+
+function readVarDeclEventR() {
+	const s = dv.getInt32(off + 4, true);
+	const e = dv.getInt32(off + 8, true);
+	off += 12;
+	const typeName = readTypeR();
+	const identifier = readIdentR();
+	const dataLocation = dv.getInt32(off, true);
+	off += 4;
+	return {
+		type: "VariableDeclaration",
+		typeName,
+		name: identifier !== null ? identifier.name : null,
+		identifier,
+		isStateVar: false,
+		isIndexed: dataLocation === 4,
+		storageLocation: STORAGE_LOC[dataLocation],
+		expression: null,
+		range: [s, e],
+	};
+}
+
+function readVarDeclTupleR() {
+	const s = dv.getInt32(off + 4, true);
+	const e = dv.getInt32(off + 8, true);
+	off += 12;
+	const typeName = readTypeR();
+	const identifier = readIdentR();
+	const dataLocation = dv.getInt32(off, true);
+	off += 4;
+	return {
+		type: "VariableDeclaration",
+		name: identifier.name,
+		identifier,
+		typeName,
+		storageLocation: STORAGE_LOC[dataLocation],
+		isStateVar: false,
+		isIndexed: false,
+		expression: null,
+		range: [s, e],
+	};
+}
+
+function readParamsR() {
+	const n = dv.getInt32(off, true);
+	off += 4;
+	if (n === -1) return null;
+	if (n === 0) return [];
+	const params = new Array(n);
+	for (let i = 0; i < n; i++) params[i] = readVarDeclR();
+	return params;
+}
+
+function readCallArgsOnlyR() {
+	const n = dv.getInt32(off, true);
+	off += 4;
+	if (n === -1) return null;
+	let args;
+	if (n === 0) {
+		args = [];
+	} else {
+		args = new Array(n);
+		for (let i = 0; i < n; i++) args[i] = readExprR();
+	}
+	const identCount = dv.getInt32(off, true);
+	off += 4 + identCount * 8;
+	return args;
+}
+
+function readExprR() {
+	const kind = dv.getInt32(off, true);
+	const s = dv.getInt32(off + 4, true);
+	const e = dv.getInt32(off + 8, true);
+	off += 12;
+	switch (kind) {
+		case ASTNodeType_LiteralExpression:
+			return { type: "Identifier", name: readStr(), range: [s, e] };
+
+		case ASTNodeType_NumberLitExpression: {
+			const number = readStr();
+			const subdenomination = readStr();
+			return { type: "NumberLiteral", number, subdenomination, range: [s, e] };
+		}
+
+		case ASTNodeType_MemberAccessExpression: {
+			const expression = readExprR();
+			const memberName = readStr();
+			return { type: "MemberAccess", expression, memberName, range: [s, e] };
+		}
+
+		case ASTNodeType_FunctionCallExpression: {
+			const expression = readExprR();
+			const argCount = dv.getInt32(off, true);
+			off += 4;
+			let args;
+			let names;
+			let identifiers;
+			if (argCount === -1) {
+				args = null;
+				names = [];
+				identifiers = null;
+			} else {
+				if (argCount === 0) {
+					args = [];
+				} else {
+					args = new Array(argCount);
+					for (let i = 0; i < argCount; i++) args[i] = readExprR();
+				}
+				const idCount = dv.getInt32(off, true);
+				off += 4;
+				if (idCount === 0) {
+					names = [];
+					identifiers = [];
+				} else {
+					names = new Array(idCount);
+					identifiers = new Array(idCount);
+					for (let i = 0; i < idCount; i++) {
+						const id = readIdentR();
+						identifiers[i] = id;
+						names[i] = id.name;
+					}
+				}
+			}
+			return {
+				type: "FunctionCall",
+				expression,
+				arguments: args,
+				names,
+				identifiers,
+				range: [s, e],
+			};
+		}
+
+		case ASTNodeType_BinaryExpression: {
+			const opId = dv.getInt32(off, true);
+			off += 4;
+			const left = readExprR();
+			const right = readExprR();
+			return {
+				type: "BinaryOperation",
+				operator: OP_STR[opId - 68],
+				left,
+				right,
+				range: [s, e],
+			};
+		}
+
+		case ASTNodeType_ArrayAccessExpression: {
+			const base = readExprR();
+			const hasIdx = dv.getInt32(off, true);
+			off += 4;
+			const index = hasIdx === 1 ? readExprR() : null;
+			return { type: "IndexAccess", base, index, range: [s, e] };
+		}
+
+		case ASTNodeType_UnaryExpression:
+		case ASTNodeType_UnaryExpressionPostfix: {
+			const opId = dv.getInt32(off, true);
+			off += 4;
+			const subExpression = readExprR();
+			return {
+				type: "UnaryOperation",
+				operator: OP_STR[opId - 68],
+				subExpression,
+				isPrefix: kind !== ASTNodeType_UnaryExpressionPostfix,
+				range: [s, e],
+			};
+		}
+
+		case ASTNodeType_BoolLitExpression: {
+			const l = dv.getInt32(off + 4, true);
+			off += 8;
+			return { type: "BooleanLiteral", value: l === 4, range: [s, e] };
+		}
+
+		case ASTNodeType_StringLitExpression: {
+			const count = dv.getInt32(off, true);
+			off += 4;
+			if (count === 1) {
+				const str = readStr();
+				return {
+					type: "StringLiteral",
+					value: str,
+					parts: [str],
+					isUnicode: [false],
+					range: [s, e],
+				};
+			}
+			const parts = new Array(count);
+			const isUnicode = new Array(count);
+			for (let i = 0; i < count; i++) {
+				parts[i] = readStr();
+				isUnicode[i] = false;
+			}
+			return { type: "StringLiteral", value: parts.join(""), parts, isUnicode, range: [s, e] };
+		}
+
+		case ASTNodeType_TupleExpression: {
+			const n = dv.getInt32(off, true);
+			off += 4;
+			let components;
+			if (n === 0) {
+				components = [];
+			} else {
+				components = new Array(n);
+				for (let i = 0; i < n; i++) {
+					const has = dv.getUint16(off, true);
+					off += 2;
+					components[i] = has === 1 ? readExprR() : null;
+				}
+			}
+			return { type: "TupleExpression", components, isArray: false, range: [s, e] };
+		}
+
+		case ASTNodeType_BaseType:
+		case ASTNodeType_IdentifierPath:
+		case ASTNodeType_ArrayType:
+			return readTypeR();
+
+		case ASTNodeType_TerneryExpression: {
+			const condition = readExprR();
+			const trueExpression = readExprR();
+			const falseExpression = readExprR();
+			return { type: "Conditional", condition, trueExpression, falseExpression, range: [s, e] };
+		}
+
+		default:
+			return readExprColdR(kind, s, e);
+	}
+}
+
+function readExprColdR(kind, s, e) {
+	switch (kind) {
+		case ASTNodeType_HexStringLitExpression: {
+			const count = dv.getInt32(off, true);
+			off += 4;
+			if (count === 1) {
+				const str = readStr();
+				return { type: "HexLiteral", value: str, parts: [str], range: [s, e] };
+			}
+			const parts = new Array(count);
+			for (let i = 0; i < count; i++) parts[i] = readStr();
+			return { type: "HexLiteral", value: parts.join(""), parts, range: [s, e] };
+		}
+		case ASTNodeType_UnicodeStringLitExpression: {
+			const count = dv.getInt32(off, true);
+			off += 4;
+			if (count === 1) {
+				const str = readStr();
+				return {
+					type: "StringLiteral",
+					value: str,
+					parts: [str],
+					isUnicode: [true],
+					range: [s, e],
+				};
+			}
+			const parts = new Array(count);
+			const isUnicode = new Array(count);
+			for (let i = 0; i < count; i++) {
+				parts[i] = readStr();
+				isUnicode[i] = true;
+			}
+			return { type: "StringLiteral", value: parts.join(""), parts, isUnicode, range: [s, e] };
+		}
+		case ASTNodeType_NewExpression:
+			return { type: "NewExpression", typeName: readTypeR(), range: [s, e] };
+		case ASTNodeType_InlineArrayExpression: {
+			const n = dv.getInt32(off, true);
+			off += 4;
+			let components;
+			if (n === 0) {
+				components = [];
+			} else {
+				components = new Array(n);
+				for (let i = 0; i < n; i++) components[i] = readExprR();
+			}
+			return { type: "TupleExpression", components, isArray: true, range: [s, e] };
+		}
+		case ASTNodeType_ArraySliceExpression: {
+			const base = readExprR();
+			const result = { type: "IndexRangeAccess", base };
+			const hasStart = dv.getInt32(off, true);
+			off += 4;
+			if (hasStart === 1) result.indexStart = readExprR();
+			const hasEnd = dv.getInt32(off, true);
+			off += 4;
+			if (hasEnd === 1) result.indexEnd = readExprR();
+			result.range = [s, e];
+			return result;
+		}
+		case ASTNodeType_NamedParametersExpression: {
+			const expression = readExprR();
+			const listStart = dv.getInt32(off, true);
+			const listEnd = dv.getInt32(off + 4, true);
+			const count = dv.getInt32(off + 8, true);
+			off += 12;
+			let names, identifiers, parameters;
+			if (count === 0) {
+				names = [];
+				identifiers = [];
+				parameters = [];
+			} else {
+				names = new Array(count);
+				identifiers = new Array(count);
+				parameters = new Array(count);
+				for (let i = 0; i < count; i++) {
+					const identifier = readIdentR();
+					names[i] = identifier.name;
+					identifiers[i] = identifier;
+					parameters[i] = readExprR();
+				}
+			}
+			return {
+				type: "NameValueExpression",
+				expression,
+				arguments: {
+					type: "NameValueList",
+					names,
+					identifiers,
+					arguments: parameters,
+					range: [listStart, listEnd],
+				},
+				range: [s, e],
+			};
+		}
+		default:
+			throw new Error(`Unknown/Unsupported expression type: ${kind}`);
+	}
+}
+
+function readYulExprR() {
+	const kind = dv.getInt32(off, true);
+	const s = dv.getInt32(off + 4, true);
+	const e = dv.getInt32(off + 8, true);
+	off += 12;
+	switch (kind) {
+		case ASTNodeType_YulMemberAccessExpression: {
+			const count = dv.getInt32(off, true);
+			off += 4;
+			if (count === 1) {
+				return { type: "Identifier", name: readStr(), range: [s, e] };
+			}
+			const expression = readIdentR();
+			const memberName = readIdentR();
+			if (count > 2) off += (count - 2) * 8;
+			return { type: "AssemblyMemberAccess", expression, memberName, range: [s, e] };
+		}
+		case ASTNodeType_YulFunctionCallExpression: {
+			const functionName = readStr();
+			const n = dv.getInt32(off, true);
+			off += 4;
+			let args;
+			if (n === 0) {
+				args = [];
+			} else {
+				args = new Array(n);
+				for (let i = 0; i < n; i++) args[i] = readYulExprR();
+			}
+			return { type: "AssemblyCall", functionName, arguments: args, range: [s, e] };
+		}
+		case ASTNodeType_YulHexNumberLitExpression:
+			return { type: "HexNumber", value: readStr(), range: [s, e] };
+		case ASTNodeType_YulNumberLitExpression:
+			return { type: "DecimalNumber", value: readStr(), range: [s, e] };
+		case ASTNodeType_YulStringLitExpression: {
+			const value = readStr();
+			return { type: "StringLiteral", value, parts: [value], isUnicode: [false], range: [s, e] };
+		}
+		case ASTNodeType_YulBoolLitExpression: {
+			const l = dv.getInt32(off + 4, true);
+			off += 8;
+			return { type: "BooleanLiteral", value: l === 4, range: [s, e] };
+		}
+		case ASTNodeType_YulHexStringLitExpression: {
+			const value = readStr();
+			return { type: "HexLiteral", value, parts: [value], range: [s, e] };
+		}
+		default:
+			throw new Error(`Unknown/Unsupported Yul expression type: ${kind}`);
+	}
+}
+
+function readStmtR() {
+	const kind = dv.getInt32(off, true);
+	const s = dv.getInt32(off + 4, true);
+	const e = dv.getInt32(off + 8, true);
+	off += 12;
+	switch (kind) {
+		case ASTNodeType_BlockStatement: {
+			const n = dv.getInt32(off, true);
+			off += 4;
+			let statements;
+			if (n === 0) {
+				statements = [];
+			} else {
+				statements = new Array(n);
+				for (let i = 0; i < n; i++) statements[i] = readStmtR();
+			}
+			return { type: "Block", statements, range: [s, e] };
+		}
+		case ASTNodeType_ExpressionStatement: {
+			const has = dv.getUint16(off, true);
+			off += 2;
+			return {
+				type: "ExpressionStatement",
+				expression: has === 1 ? readExprR() : null,
+				range: [s, e],
+			};
+		}
+		case ASTNodeType_VariableDeclarationStatement: {
+			const variable = readVarDeclR();
+			const noInit = dv.getInt32(off, true);
+			off += 4;
+			return {
+				type: "VariableDeclarationStatement",
+				variables: [variable],
+				initialValue: noInit === 0 ? readExprR() : null,
+				range: [s, e],
+			};
+		}
+		case ASTNodeType_IfStatement: {
+			const condition = readExprR();
+			const trueBody = readStmtR();
+			const hasFalse = dv.getInt32(off, true);
+			off += 4;
+			const falseBody = hasFalse !== 0 ? readStmtR() : null;
+			return { type: "IfStatement", condition, trueBody, falseBody, range: [s, e] };
+		}
+		case ASTNodeType_ReturnStatement: {
+			const has = dv.getUint16(off, true);
+			off += 2;
+			return {
+				type: "ReturnStatement",
+				expression: has === 1 ? readExprR() : null,
+				range: [s, e],
+			};
+		}
+		case ASTNodeType_YulBlockStatement: {
+			const n = dv.getInt32(off, true);
+			off += 4;
+			let operations;
+			if (n === 0) {
+				operations = [];
+			} else {
+				operations = new Array(n);
+				for (let i = 0; i < n; i++) operations[i] = readStmtR();
+			}
+			return { type: "AssemblyBlock", operations, range: [s, e] };
+		}
+		case ASTNodeType_YulVariableAssignment: {
+			const n = dv.getInt32(off, true);
+			off += 4;
+			const names = n === 0 ? [] : new Array(n);
+			for (let i = 0; i < n; i++) names[i] = readYulExprR();
+			const hasVal = dv.getUint16(off, true);
+			off += 2;
+			return {
+				type: "AssemblyAssignment",
+				names,
+				expression: hasVal === 1 ? readYulExprR() : null,
+				range: [s, e],
+			};
+		}
+		case ASTNodeType_YulFunctionCallExpression: {
+			const functionName = readStr();
+			const n = dv.getInt32(off, true);
+			off += 4;
+			let args;
+			if (n === 0) {
+				args = [];
+			} else {
+				args = new Array(n);
+				for (let i = 0; i < n; i++) args[i] = readYulExprR();
+			}
+			return { type: "AssemblyCall", functionName, arguments: args, range: [s, e] };
+		}
+		case ASTNodeType_YulVariableDeclaration: {
+			const n = dv.getInt32(off, true);
+			off += 4;
+			const names = n === 0 ? [] : new Array(n);
+			for (let i = 0; i < n; i++) names[i] = readIdentR();
+			const hasVal = dv.getUint16(off, true);
+			off += 2;
+			return {
+				type: "AssemblyLocalDefinition",
+				names,
+				expression: hasVal === 1 ? readYulExprR() : null,
+				range: [s, e],
+			};
+		}
+		case ASTNodeType_YulIfStatement: {
+			const condition = readYulExprR();
+			const body = readStmtR();
+			return { type: "AssemblyIf", condition, body, range: [s, e] };
+		}
+		case ASTNodeType_AssemblyStatement: {
+			const isEVMAsm = dv.getUint16(off, true) === 1;
+			const flagCount = dv.getUint16(off + 2, true);
+			off += 4;
+			let flags;
+			if (flagCount === 0) {
+				flags = [];
+			} else {
+				flags = new Array(flagCount);
+				for (let i = 0; i < flagCount; i++) flags[i] = readStr();
+			}
+			const body = readStmtR();
+			return {
+				type: "InlineAssemblyStatement",
+				language: isEVMAsm ? "evmasm" : null,
+				flags,
+				body,
+				range: [s, e],
+			};
+		}
+		case ASTNodeType_RevertStatement:
+			return { type: "RevertStatement", revertCall: readExprR(), range: [s, e] };
+		case ASTNodeType_EmitStatement:
+			return { type: "EmitStatement", eventCall: readExprR(), range: [s, e] };
+		case ASTNodeType_UncheckedBlockStatement:
+			return { type: "UncheckedStatement", block: readStmtR(), range: [s, e] };
+		case ASTNodeType_ForStatement: {
+			const hasInit = dv.getUint16(off, true) === 1;
+			off += 2;
+			const initExpression = hasInit ? readStmtR() : null;
+			const hasCond = dv.getUint16(off, true) === 1;
+			off += 2;
+			const conditionExpression = hasCond ? readExprR() : null;
+			// loopExpression is always a virtual ExpressionStatement whose range is undefined
+			off += 12;
+			const hasLoopExpr = dv.getUint16(off, true) === 1;
+			off += 2;
+			const loopExpression = {
+				type: "ExpressionStatement",
+				expression: hasLoopExpr ? readExprR() : null,
+			};
+			const body = readStmtR();
+			return {
+				type: "ForStatement",
+				initExpression,
+				conditionExpression,
+				loopExpression,
+				body,
+				range: [s, e],
+			};
+		}
+		default:
+			return readStmtColdR(kind, s, e);
+	}
+}
+
+function readStmtColdR(kind, s, e) {
+	switch (kind) {
+		case ASTNodeType_VariableDeclarationTupleStatement: {
+			const n = dv.getInt32(off, true);
+			off += 4;
+			const variables = n === 0 ? [] : new Array(n);
+			for (let i = 0; i < n; i++) {
+				const has = dv.getInt32(off, true);
+				off += 4;
+				variables[i] = has === 1 ? readVarDeclTupleR() : null;
+			}
+			return {
+				type: "VariableDeclarationStatement",
+				variables,
+				initialValue: readExprR(),
+				range: [s, e],
+			};
+		}
+		case ASTNodeType_WhileStatement:
+			return { type: "WhileStatement", condition: readExprR(), body: readStmtR(), range: [s, e] };
+		case ASTNodeType_DoWhileStatement:
+			return { type: "DoWhileStatement", condition: readExprR(), body: readStmtR(), range: [s, e] };
+		case ASTNodeType_BreakStatement:
+			return { type: "BreakStatement", range: [s, e] };
+		case ASTNodeType_ContinueStatement:
+			return { type: "ContinueStatement", range: [s, e] };
+		case ASTNodeType_TryStatement: {
+			const expression = readExprR();
+			const returnParameters = readParamsR();
+			const body = readStmtR();
+			const catchCount = dv.getInt32(off, true);
+			off += 4;
+			const catchClauses = catchCount === 0 ? [] : new Array(catchCount);
+			for (let i = 0; i < catchCount; i++) {
+				const cs = dv.getInt32(off + 4, true);
+				const ce = dv.getInt32(off + 8, true);
+				off += 12;
+				const identifier = readStr();
+				const catchParams = readParamsR();
+				const catchBody = readStmtR();
+				catchClauses[i] = {
+					type: "CatchClause",
+					isReasonStringType: identifier === "Error",
+					kind: identifier,
+					parameters: catchParams,
+					body: catchBody,
+					range: [cs, ce],
+				};
+			}
+			return {
+				type: "TryStatement",
+				expression,
+				returnParameters,
+				body,
+				catchClauses,
+				range: [s, e],
+			};
+		}
+		case ASTNodeType_YulForStatement: {
+			const pre = readStmtR();
+			const condition = readYulExprR();
+			const post = readStmtR();
+			const body = readStmtR();
+			return { type: "AssemblyFor", pre, condition, post, body, range: [s, e] };
+		}
+		case ASTNodeType_YulFunctionDefinition: {
+			const name = readStr();
+			const pCount = dv.getInt32(off, true);
+			off += 4;
+			const args = pCount === 0 ? [] : new Array(pCount);
+			for (let i = 0; i < pCount; i++) args[i] = readIdentR();
+			const rCount = dv.getInt32(off, true);
+			off += 4;
+			const returnArguments = rCount === 0 ? [] : new Array(rCount);
+			for (let i = 0; i < rCount; i++) returnArguments[i] = readIdentR();
+			const body = readStmtR();
+			return {
+				type: "AssemblyFunctionDefinition",
+				name,
+				arguments: args,
+				returnArguments,
+				body,
+				range: [s, e],
+			};
+		}
+		case ASTNodeType_YulSwitchStatement: {
+			const expression = readYulExprR();
+			const count = dv.getInt32(off, true);
+			off += 4;
+			const cases = new Array(count);
+			for (let i = 0; i < count; i++) {
+				const cs = dv.getInt32(off + 4, true);
+				const ce = dv.getInt32(off + 8, true);
+				off += 12;
+				const block = readStmtR();
+				const value = readYulExprR();
+				cases[i] = { type: "AssemblyCase", block, value, default: false, range: [cs, ce] };
+			}
+			const hasDefault = dv.getUint16(off, true) === 1;
+			off += 2;
+			if (hasDefault) {
+				const ds = dv.getInt32(off + 4, true);
+				const de = dv.getInt32(off + 8, true);
+				off += 12;
+				cases.push({
+					type: "AssemblyCase",
+					block: readStmtR(),
+					value: null,
+					default: true,
+					range: [ds, de],
+				});
+			}
+			return { type: "AssemblySwitch", expression, cases, range: [s, e] };
+		}
+		case ASTNodeType_YulLeaveStatement:
+			return { type: "Identifier", name: "leave", range: [s, e] };
+		case ASTNodeType_YulContinueStatement:
+			return { type: "Continue", range: [s, e] };
+		case ASTNodeType_YulBreakStatement:
+			return { type: "Break", range: [s, e] };
+		default:
+			throw new Error("Unknown/Unsupported statement kind " + kind);
+	}
+}
+
+function readASTNodeR() {
+	const kind = dv.getInt32(off, true);
+	const s = dv.getInt32(off + 4, true);
+	const e = dv.getInt32(off + 8, true);
+	off += 12;
+	switch (kind) {
+		case ASTNodeType_FunctionDefinition:
+		case ASTNodeType_FallbackFunction:
+		case ASTNodeType_ReceiveFunction: {
+			let name = readStr();
+			if (name === null) name = "";
+			const isFallback = kind === ASTNodeType_FallbackFunction || name === "";
+			if (kind !== ASTNodeType_FunctionDefinition) name = null;
+			const isReceiveEther = kind === ASTNodeType_ReceiveFunction;
+
+			const parameters = readParamsR();
+			const visibility = dv.getUint16(off, true);
+			const stateMutability = dv.getUint16(off + 2, true);
+			const isVirtual = dv.getUint16(off + 4, true);
+			const isOverride = dv.getUint16(off + 6, true);
+			off += 8;
+			let override = null;
+			if (isOverride === 1) {
+				const n = dv.getInt32(off, true);
+				off += 4;
+				override = n === 0 ? [] : new Array(n);
+				for (let i = 0; i < n; i++) override[i] = readTypeR();
+			}
+			const returnParameters = readParamsR();
+			const modCount = dv.getInt32(off, true);
+			off += 4;
+			let modifiers;
+			if (modCount === 0) {
+				modifiers = [];
+			} else {
+				modifiers = new Array(modCount);
+				for (let i = 0; i < modCount; i++) {
+					const ms = dv.getInt32(off + 4, true);
+					const me = dv.getInt32(off + 8, true);
+					off += 12;
+					const mName = readTypeR().namePath;
+					const mArgs = readCallArgsOnlyR();
+					modifiers[i] = {
+						type: "ModifierInvocation",
+						name: mName,
+						arguments: mArgs,
+						range: [ms, me],
+					};
+				}
+			}
+			const hasBody = dv.getInt32(off, true);
+			off += 4;
+			const body = hasBody !== 0 ? readStmtR() : null;
+			return {
+				type: "FunctionDefinition",
+				name,
+				parameters,
+				returnParameters,
+				body,
+				visibility: VISIBILITY[visibility],
+				modifiers,
+				override,
+				isConstructor: false,
+				isReceiveEther,
+				isFallback,
+				isVirtual: isVirtual === 1,
+				stateMutability: STATE_MUT[stateMutability],
+				range: [s, e],
+			};
+		}
+
+		case ASTNodeType_StateVariableDeclaration: {
+			const identifier = readIdentR();
+			const typeName = readTypeR();
+			const visibility = dv.getUint16(off, true);
+			const mutability = dv.getUint16(off + 2, true);
+			const isOverride = dv.getUint16(off + 4, true);
+			off += 6;
+			let override = null;
+			if (isOverride === 1) {
+				const n = dv.getInt32(off, true);
+				off += 4;
+				override = n === 0 ? [] : new Array(n);
+				for (let i = 0; i < n; i++) override[i] = readTypeR();
+			}
+			const hasExpr = dv.getInt32(off, true);
+			off += 4;
+			const expression = hasExpr === 1 ? readExprR() : null;
+			return {
+				type: "StateVariableDeclaration",
+				variables: [
+					{
+						type: "VariableDeclaration",
+						typeName,
+						name: identifier.name,
+						identifier,
+						expression,
+						visibility: VAR_VISIBILITY[visibility],
+						isStateVar: true,
+						isDeclaredConst: mutability === 1,
+						isIndexed: false,
+						isImmutable: mutability === 2,
+						isTransient: mutability === 3,
+						override,
+						storageLocation: null,
+						range: [s, e],
+					},
+				],
+				initialValue: expression,
+				range: [s, e],
+			};
+		}
+
+		case ASTNodeType_ConstVariable: {
+			const name = readStr();
+			const typeName = readTypeR();
+			const initialValue = readExprR();
+			return {
+				type: "FileLevelConstant",
+				typeName,
+				name,
+				initialValue,
+				isDeclaredConst: true,
+				isImmutable: false,
+				range: [s, e],
+			};
+		}
+
+		case ASTNodeType_Event: {
+			const name = readStr();
+			const isAnonymous = dv.getInt32(off, true) === 1;
+			const paramCount = dv.getInt32(off + 4, true);
+			off += 8;
+			const parameters = paramCount === 0 ? [] : new Array(paramCount);
+			for (let i = 0; i < paramCount; i++) parameters[i] = readVarDeclEventR();
+			return { type: "EventDefinition", name, parameters, isAnonymous, range: [s, e] };
+		}
+
+		case ASTNodeType_ContractDefinition:
+		case ASTNodeType_LibraryDefinition:
+		case ASTNodeType_InterfaceDefinition:
+		case ASTNodeType_AbstractContractDefinition: {
+			const name = readStr();
+			const baseCount = dv.getInt32(off, true);
+			off += 4;
+			const baseContracts = baseCount === 0 ? [] : new Array(baseCount);
+			for (let i = 0; i < baseCount; i++) baseContracts[i] = readASTNodeR();
+			const hasLayout = dv.getInt32(off, true);
+			off += 4;
+			const storageLayout = hasLayout !== 0 ? readExprR() : undefined;
+			const subCount = dv.getInt32(off, true);
+			off += 4;
+			const subNodes = subCount === 0 ? [] : new Array(subCount);
+			for (let i = 0; i < subCount; i++) {
+				const node = readASTNodeR();
+				if (node.type === "FunctionDefinition" && node.name === name) {
+					node.isConstructor = true;
+				}
+				subNodes[i] = node;
+			}
+			return {
+				type: "ContractDefinition",
+				name,
+				baseContracts,
+				subNodes,
+				kind: CONTRACT_KIND[kind],
+				storageLayout,
+				range: [s, e],
+			};
+		}
+
+		case ASTNodeType_StructDefinition: {
+			const name = readStr();
+			const n = dv.getInt32(off, true);
+			off += 4;
+			const members = n === 0 ? [] : new Array(n);
+			for (let i = 0; i < n; i++) members[i] = readVarDeclR();
+			return { type: "StructDefinition", name, members, range: [s, e] };
+		}
+
+		case ASTNodeType_Error: {
+			const name = readStr();
+			const n = dv.getInt32(off, true);
+			off += 4;
+			const parameters = n === 0 ? [] : new Array(n);
+			for (let i = 0; i < n; i++) parameters[i] = readVarDeclR();
+			return { type: "CustomErrorDefinition", name, parameters, range: [s, e] };
+		}
+
+		default:
+			return readASTNodeColdR(kind, s, e);
+	}
+}
+
+function readASTNodeColdR(kind, s, e) {
+	switch (kind) {
+		case ASTNodeType_Pragma:
+			return { type: "PragmaDirective", name: readStr(), value: readStr(), range: [s, e] };
+
+		case ASTNodeType_Import: {
+			const pathLiteral = readStrLitR();
+			const unitAliasIdentifier = readIdentR();
+			const n = dv.getInt32(off, true);
+			off += 4;
+			let symbolAliases = null;
+			let symbolAliasesIdentifiers = null;
+			if (n > 0) {
+				symbolAliases = new Array(n);
+				symbolAliasesIdentifiers = new Array(n);
+				for (let i = 0; i < n; i++) {
+					const sym = readIdentR();
+					const alias = readIdentR();
+					symbolAliases[i] = [sym !== null ? sym.name : null, alias !== null ? alias.name : null];
+					symbolAliasesIdentifiers[i] = [sym, alias];
+				}
+			}
+			return {
+				type: "ImportDirective",
+				path: pathLiteral.value,
+				pathLiteral,
+				unitAlias: unitAliasIdentifier !== null ? unitAliasIdentifier.name : null,
+				unitAliasIdentifier,
+				symbolAliases,
+				symbolAliasesIdentifiers,
+				range: [s, e],
+			};
+		}
+
+		case ASTNodeType_Using: {
+			const count = dv.getInt32(off, true);
+			off += 4;
+			const idents = count === 0 ? [] : new Array(count);
+			for (let i = 0; i < count; i++) idents[i] = readTypeR().namePath;
+			const opCount = dv.getInt32(off, true);
+			off += 4;
+			const operators = opCount === 0 ? [] : new Array(opCount);
+			for (let i = 0; i < opCount; i++) {
+				operators[i] = OP_STR[dv.getUint16(off, true) - 68];
+				off += 2;
+			}
+			const hasForType = dv.getUint16(off, true);
+			off += 2;
+			const typeName = hasForType === 1 ? readTypeR() : null;
+			const isGlobal = dv.getUint16(off, true) === 1;
+			const isLibrary = dv.getUint16(off + 2, true) === 1;
+			off += 4;
+			return {
+				type: "UsingForDeclaration",
+				isGlobal,
+				typeName,
+				libraryName: isLibrary ? idents[0] : null,
+				functions: !isLibrary ? idents : [],
+				operators: !isLibrary ? operators : [],
+				range: [s, e],
+			};
+		}
+
+		case ASTNodeType_EnumDefinition: {
+			const name = readStr();
+			const n = dv.getInt32(off, true);
+			off += 4;
+			const members = n === 0 ? [] : new Array(n);
+			for (let i = 0; i < n; i++) members[i] = readEnumValR();
+			return { type: "EnumDefinition", name, members, range: [s, e] };
+		}
+
+		case ASTNodeType_Typedef:
+			return { type: "TypeDefinition", name: readStr(), definition: readTypeR(), range: [s, e] };
+
+		case ASTNodeType_ModifierDefinition: {
+			const name = readStr();
+			const parameters = readParamsR();
+			const isVirtual = dv.getUint16(off, true);
+			const isOverride = dv.getUint16(off + 2, true);
+			off += 4;
+			let override = null;
+			if (isOverride === 1) {
+				const n = dv.getInt32(off, true);
+				off += 4;
+				override = n === 0 ? [] : new Array(n);
+				for (let i = 0; i < n; i++) override[i] = readTypeR();
+			}
+			const hasBody = dv.getInt32(off, true);
+			off += 4;
+			const body = hasBody !== 0 ? readStmtR() : null;
+			return {
+				type: "ModifierDefinition",
+				name,
+				parameters,
+				body,
+				isVirtual: isVirtual === 1,
+				override,
+				range: [s, e],
+			};
+		}
+
+		case ASTNodeType_ConstructorDefinition: {
+			const parameters = readParamsR();
+			const visibility = dv.getUint16(off, true);
+			const stateMutability = dv.getUint16(off + 2, true);
+			const modCount = dv.getInt32(off + 4, true);
+			off += 8;
+			const modifiers = modCount === 0 ? [] : new Array(modCount);
+			for (let i = 0; i < modCount; i++) {
+				const ms = dv.getInt32(off + 4, true);
+				const me = dv.getInt32(off + 8, true);
+				off += 12;
+				const mName = readTypeR().namePath;
+				const mArgs = readCallArgsOnlyR();
+				modifiers[i] = {
+					type: "ModifierInvocation",
+					name: mName,
+					arguments: mArgs,
+					range: [ms, me],
+				};
+			}
+			const body = readStmtR();
+			return {
+				type: "FunctionDefinition",
+				name: null,
+				parameters,
+				returnParameters: null,
+				body,
+				visibility: VISIBILITY[visibility],
+				modifiers,
+				override: null,
+				isConstructor: true,
+				isReceiveEther: false,
+				isFallback: false,
+				isVirtual: false,
+				stateMutability: STATE_MUT[stateMutability],
+				range: [s, e],
+			};
+		}
+
+		case ASTNodeType_InheritanceSpecifier:
+			return {
+				type: "InheritanceSpecifier",
+				baseName: readTypeR(),
+				arguments: readCallArgsOnlyR(),
+				range: [s, e],
+			};
+
+		case ASTNodeType_SourceUnit: {
+			const inner = readSourceUnitR();
+			inner.range = [s, e];
+			return inner;
+		}
+
+		default:
+			throw new Error(`Unknown/Unsupported ASTNode kind: ${kind}`);
+	}
+}
+
+function readSourceUnitR() {
+	const kind = dv.getInt32(off, true);
+	const s = dv.getInt32(off + 4, true);
+	const e = dv.getInt32(off + 8, true);
+	off += 12;
+	if (kind !== ASTNodeType_SourceUnit) {
+		throw new Error("Invalid SourceUnit type");
+	}
+	const n = dv.getInt32(off, true);
+	off += 4;
+	const children = new Array(n);
+	for (let i = 0; i < n; i++) children[i] = readASTNodeR();
+	return { type: "SourceUnit", children, range: [s, e] };
+}
+
+class Deserializer {
+	static operatorStrings = OP_STR;
+	static stateMutabilityString = STATE_MUT;
+	static storageLocationString = STORAGE_LOC;
+	static visibilityString = VISIBILITY;
+	static variableVisibilityString = VAR_VISIBILITY;
+	static contractKindMap = {
+		[ASTNodeType_ContractDefinition]: "contract",
+		[ASTNodeType_LibraryDefinition]: "library",
+		[ASTNodeType_InterfaceDefinition]: "interface",
+		[ASTNodeType_AbstractContractDefinition]: "abstract",
+	};
+
+	constructor(inputString, dataView, options) {
+		this.inputString = inputString;
+		this.dataView = dataView;
+		this.offset = 0;
+		this.includeByteRange = options && options.range === true;
 	}
 
 	popSourceUnit() {
-		const kind = this.popU32();
-		const startOffset = this.popU32();
-		const endOffset = this.popU32();
-		if (kind !== ASTNodeType_SourceUnit) {
-			throw new Error("Invalid SourceUnit type");
+		src = this.inputString;
+		dv = this.dataView;
+		off = this.offset;
+		try {
+			return this.includeByteRange ? readSourceUnitR() : readSourceUnitNR();
+		} finally {
+			this.offset = off;
+			src = "";
+			dv = null;
 		}
-
-		const childrenCount = this.popU32();
-		const children = new Array(childrenCount);
-
-		for (let i = 0; i < childrenCount; i++) {
-			children[i] = this.popASTNode();
-		}
-
-		return {
-			type: "SourceUnit",
-			children,
-			range: this.includeByteRange ? [startOffset, endOffset] : undefined,
-		};
 	}
 }
 
