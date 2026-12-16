@@ -538,6 +538,14 @@ allocateNode(Parser *parser) {
     return result;
 }
 
+// Node capacity is sized from the token count, so nodes allocated by an abandoned
+// speculative parse must be released or re-parsing the same tokens can exhaust it.
+static void
+rollbackNodes(Parser *parser, u32 nodeCount) {
+    assert(nodeCount <= parser->nodeCount);
+    parser->nodeCount = nodeCount;
+}
+
 #define reportError(parser, userErrorFormat, ...) _reportError(parser, __FILE__, __LINE__, userErrorFormat, ##__VA_ARGS__)
 #define assertError(condition, parser, userErrorFormat, ...) _assertError((bool)(condition), parser, __FILE__, __LINE__, userErrorFormat, ##__VA_ARGS__)
 
@@ -1676,8 +1684,10 @@ parseExpression(Parser *parser, ASTNode *node) {
 static bool
 tryParseVariableDeclaration(Parser *parser, ASTNode *node) {
     u32 startPosition = getCurrentParserPosition(parser);
+    u32 startNodeCount = parser->nodeCount;
     if(!parseType(parser, node)) {
         setCurrentParserPosition(parser, startPosition);
+        rollbackNodes(parser, startNodeCount);
         return false;
     }
 
@@ -1693,6 +1703,7 @@ tryParseVariableDeclaration(Parser *parser, ASTNode *node) {
     TokenId name = parseIdentifier(parser);
     if(name == INVALID_TOKEN_ID) {
         setCurrentParserPosition(parser, startPosition);
+        rollbackNodes(parser, startNodeCount);
         return false;
     }
 
@@ -1715,6 +1726,7 @@ tryParseVariableDeclarationTuple(Parser *parser, ASTNode *node) {
     }
 
     u32 startPosition = getCurrentParserPosition(parser);
+    u32 startNodeCount = parser->nodeCount;
     expectToken(parser, TokenType_LParen);
 
     ASTNodeVariableDeclarationTupleStatement *tuple = &node->variableDeclarationTupleStatementNode;
@@ -1729,6 +1741,7 @@ tryParseVariableDeclarationTuple(Parser *parser, ASTNode *node) {
             if(!nextTokenIs(parser, TokenType_Comma) && !nextTokenIs(parser, TokenType_RParen)) {
                 if(!tryParseVariableDeclaration(parser, declaration)) {
                     setCurrentParserPosition(parser, startPosition);
+                    rollbackNodes(parser, startNodeCount);
                     return false;
                 }
             }
