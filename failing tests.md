@@ -522,11 +522,11 @@ The counts preserve the original verdicts. In the six disputed cases, both our p
 | [using_lhs_asterisk_contract.sol](tests/solcTests/using_lhs_asterisk_contract.sol) | Both parsers cleanly reject the invalid `using * for uint;` directive at `*`, matching solc's ParserError 2314. |
 | [zero_dot.sol](tests/solcTests/zero_dot.sol) | Both parsers cleanly reject the incomplete `0.` literal at EOF with syntax diagnostics, matching solc's rejection of the invalid syntax. |
 
-## Local parser errors (50)
+## Local parser errors (47)
 
-The reference parser returned an AST for all 50 files, while our parser threw. In parse-only mode, `solc` 0.8.38 accepted 21 and rejected 29. The counts preserve the reviewers’ verdicts. One disputed verdict under Their fault attributes a later compiler check to the parser.
+The reference parser returned an AST for all 47 files, while our parser threw. In parse-only mode, `solc` 0.8.38 accepted 20 and rejected 27. The counts preserve the reviewers’ verdicts. One disputed verdict under Their fault attributes a later compiler check to the parser.
 
-### Our fault (20)
+### Our fault (19)
 
 | Fixture | Reason |
 | --- | --- |
@@ -549,9 +549,8 @@ The reference parser returned an AST for all 50 files, while our parser threw. I
 | [string_concat_wrong_type_empty_array_literal.sol](tests/solcTests/string_concat_wrong_type_empty_array_literal.sol) | Empty array literal arguments are syntactically valid and solc recounts only a semantic TypeError while local rejects the expression at the closing bracket. |
 | [unimplemented_library.sol](tests/solcTests/unimplemented_library.sol) | The `abstract library` declaration is syntactically valid and accepted by solc parse-only and the reference parser with only semantic TypeErrors 9571 and 9231, so the local parser alone wrongly rejects it. |
 | [variable_declaration_suffix_offset.sol](tests/solcTests/variable_declaration_suffix_offset.sol) | Solc parse-only accepts the inline assembly identifier syntax and later reports DeclarationErrors while the local parser alone fails during parsing with an unhandled token error. |
-| [wrong_panic.sol](tests/solcTests/wrong_panic.sol) | The catch Panic() clause is syntactically valid because catch parameter lists may be empty, and solc parse-only accepts it before reporting the later semantic TypeError requiring a uint parameter, yet local alone rejects it by asserting that catch parameters must be specified. |
 
-### Their fault (25)
+### Their fault (23)
 
 | Fixture | Reason |
 | --- | --- |
@@ -565,9 +564,7 @@ The reference parser returned an AST for all 50 files, while our parser threw. I
 | [constructor_public_public.sol](tests/solcTests/constructor_public_public.sol) | solc parse-only rejects the duplicate public visibility as a ParserError and local also rejects it, while the reference parser incorrectly accepts invalid syntax. |
 | [detect_double_override.sol](tests/solcTests/detect_double_override.sol) | Local correctly rejects duplicate override modifiers as a syntax error, matching solc parse-only's ParserError, while the reference parser incorrectly accepts the invalid syntax. |
 | [double_specifier.sol](tests/solcTests/double_specifier.sol) | Local correctly rejects duplicate or incompatible mutability modifiers, while the reference accepts the invalid syntax that solc parse-only rejects with ParserError 3109. |
-| [empty_catch.sol](tests/solcTests/empty_catch.sol) | An empty catch parameter list is invalid syntax rejected by both local and solc, while the reference parser incorrectly accepts it. |
 | [empty_fun_arg_beginning.sol](tests/solcTests/empty_fun_arg_beginning.sol) | Local and solc parse-only cleanly reject the empty argument in the Yul call f(,1) as a syntax error while the reference parser incorrectly accepts it. |
-| [empty_returns.sol](tests/solcTests/empty_returns.sol) | An empty `returns ()` list is invalid syntax rejected cleanly by both local and solc parse-only with a ParserError while reference alone erroneously accepts it. |
 | [free_receive.sol](tests/solcTests/free_receive.sol) | Local correctly rejects the top-level receive definition with a clean syntax error while reference wrongly accepts it and solc reports the same ParserError. |
 | [function_named_constructor.sol](tests/solcTests/function_named_constructor.sol) | Solc rejects a function named constructor in a contract with ParserError 3323 and local also rejects it while the reference parser alone incorrectly accepts the invalid syntax. |
 | [function_type_constructor.sol](tests/solcTests/function_type_constructor.sol) | **Disputed.** Both `solc` and the reference parse `constructor() x;` as a constructor with modifier `x`. Our parser rejects it. The compiler reports error 2668 only after parsing.
