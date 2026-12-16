@@ -2,6 +2,7 @@
 #include "./src/engine/tokenize.c"
 #include "./src/engine/yulLexer.c"
 #include "./src/engine/parser.c"
+#include "./src/engine/serializer.c"
 
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -333,11 +334,11 @@ int main() {
         assert(success == 0);
 
         u32 contentLength = fileStat.st_size;
-        char *content = arrayPush(&arena, char, contentLength + 1);
+        char *content = arrayPush(&arena, char, contentLength + INPUT_PADDING_SIZE);
         int fd = open(filepath, O_RDWR);
         read(fd, content, contentLength);
         close(fd);
-        content[contentLength] = 0;
+        memset(content + contentLength, 0, INPUT_PADDING_SIZE);
 
         size_t memoryUsed = arenaFreeBytes(&arena);
         String result = entryPointBinaryInterface(&arena, content, contentLength);

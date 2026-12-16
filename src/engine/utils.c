@@ -3,25 +3,36 @@ typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned int u32;
 
+typedef unsigned long long u64;
+
 typedef char s8;
 typedef short s16;
 typedef int s32;
+typedef long long s64;
 
 typedef u32 bool;
 typedef u32 size_t;
+
+#define offsetof(type, member) __builtin_offsetof(type, member)
 #endif
 
-#ifdef LINUX
+#ifndef WASM
 #include <stdint.h>
 #include <stddef.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <string.h>
 
 typedef uint8_t u8;
 typedef uint16_t u16;
 typedef uint32_t u32;
+typedef unsigned long long u64;
 
 typedef int8_t s8;
 typedef int16_t s16;
 typedef int32_t s32;
+typedef long long s64;
 
 typedef u32 bool;
 #endif
@@ -32,11 +43,25 @@ typedef struct String
     size_t size;
 } String;
 
+#ifndef WASM
+#include <time.h>
+
+#define NS_IN_SECOND (1000000000LL)
+
+static u64
+readTimer() {
+    struct timespec instant;
+    clock_gettime(CLOCK_MONOTONIC, &instant);
+
+    return instant.tv_sec * NS_IN_SECOND + instant.tv_nsec;
+}
+#endif
+
 #define LIT_TO_STR(x) ((String){ .data = (u8 *)x, .size = sizeof(x) - 1 })
 
-static const u32 Kilobyte = 1024;
-static const u32 Megabyte = Kilobyte * 1024;
-static const u32 Gigabyte = Megabyte * 1024;
+const u32 Kilobyte = 1024;
+const u32 Megabyte = Kilobyte * 1024;
+const u32 Gigabyte = Megabyte * 1024;
 
 #define true 1
 #define false 0
@@ -63,15 +88,17 @@ static const u32 Gigabyte = Megabyte * 1024;
 
 #define assert(expression) __assert((void*)(expression), __LINE__)
 
-#ifdef LINUX
+#if defined(LINUX) || defined(WINDOWS)
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
-void javascriptPrintStringPtr(void *s) {}
+void javascriptPrintStringPtr(void *s) {
+    String *string = (String *)s;
+    printf("%.*s\n", (int)string->size, string->data);
+}
 void javascriptPrintNumber(u32 n) {}
-void traceBegin(u32 n) {}
-void traceEnd() {}
 #endif
 
 #ifdef WASM
@@ -84,8 +111,6 @@ unsigned int bumpPointer = (unsigned int)(&__heap_base);
 extern void javascriptPrintStringPtr(void *s);
 extern void javascriptThrowErrorStringPtr(void *s);
 extern void javascriptPrintNumber(u32 n);
-extern void traceBegin(u32 n);
-extern void traceEnd();
 
 static void unreachable() {
     __builtin_unreachable();
@@ -115,7 +140,7 @@ malloc(unsigned long n) {
 
 static void free(void* p) {}
 
-static void *
+void *
 memcpy(void *dst, const void *src, unsigned long n) {
     char *d = dst;
     const char *s = src;
@@ -131,6 +156,19 @@ memset(void *dst, u8 value, int n) {
     for (int i = 0; i < n; i++) {
         d[i] = value;
     }
+}
+
+#define NULL ((void *)0)
+
+void *
+memchr(const void *source, int value, unsigned long n) {
+    const u8 *bytes = (const u8 *)source;
+    for (unsigned long i = 0; i < n; i++) {
+        if (bytes[i] == (u8)value) {
+            return (void *)(bytes + i);
+        }
+    }
+    return NULL;
 }
 
 void resetBumpPointer() {
@@ -153,11 +191,7 @@ typedef __builtin_va_list va_list;
 #define countTrailingZeros(x) __builtin_ctz(x)
 #else
 
-typedef __builtin_va_list va_list;
-#define va_start(v,l)   __builtin_va_start(v,l)
-#define va_end(v)       __builtin_va_end(v)
-#define va_arg(v,l)     __builtin_va_arg(v,l)
-#define va_copy(d,s)    __builtin_va_copy(d,s)
+#include <stdarg.h>
 
 #endif
 
@@ -174,29 +208,40 @@ typedef struct MemoryCursorNode {
 
 typedef struct Arena {
     MemoryCursorNode *cursorNode;
+    MemoryCursorNode *freeNode;
     size_t chunkSize;
     size_t alignment;
 } Arena;
 
 static MemoryCursorNode *
 arenaNewNode(Arena *arena, size_t size) {
-    MemoryCursorNode *result = 0x0;
     size = MAX(arena->chunkSize, size);
-    
+
+    MemoryCursorNode **slot = &arena->freeNode;
+    while(*slot) {
+        MemoryCursorNode *candidate = *slot;
+        if(candidate->cursor.size >= size) {
+            *slot = candidate->next;
+            candidate->cursor.cursorPointer = candidate->cursor.basePointer;
+            SLL_STACK_PUSH(arena->cursorNode, candidate);
+            return candidate;
+        }
+        slot = &candidate->next;
+    }
+
 #ifdef WASM
     void *memory = (u8 *)malloc(size + sizeof(MemoryCursorNode));
 #else
     void *memory = (u8 *)calloc(1, size + sizeof(MemoryCursorNode));
 #endif
     assert(memory);
-    
-    result = (MemoryCursorNode *)memory;
-    
+
+    MemoryCursorNode *result = (MemoryCursorNode *)memory;
     result->cursor.basePointer = (u8 *)memory + sizeof(MemoryCursorNode);
     result->cursor.cursorPointer = result->cursor.basePointer;
     result->cursor.size = size;
     SLL_STACK_PUSH(arena->cursorNode, result);
-    
+
     return result;
 }
 
@@ -254,24 +299,22 @@ arenaFreeBytes(Arena *arena) {
 
 static void
 arenaDestroy(Arena *arena) {
-    if(arena) {
-        MemoryCursorNode *toDestroy = 0x0;
-        for(MemoryCursorNode *cursorNode = arena->cursorNode;
-            cursorNode != 0x0;
-            cursorNode = cursorNode->next) {
-            if(toDestroy) {
-                cursorDestroy(&toDestroy->cursor);
-            }
-            
-            toDestroy = cursorNode;
-        }
-        
-        if(toDestroy) {
-            cursorDestroy(&toDestroy->cursor);
-        }
-        
-        arena->cursorNode = 0x0;
+    if(!arena) {
+        return;
     }
+
+    MemoryCursorNode *lists[2] = { arena->cursorNode, arena->freeNode };
+    for(u32 i = 0; i < 2; i++) {
+        MemoryCursorNode *node = lists[i];
+        while(node) {
+            MemoryCursorNode *next = node->next;
+            cursorDestroy(&node->cursor);
+            node = next;
+        }
+    }
+
+    arena->cursorNode = 0x0;
+    arena->freeNode = 0x0;
 }
 
 static Arena
@@ -297,40 +340,75 @@ cursorClear(MemoryCursor *cursor, u8 clearTo) {
 static Arena
 arenaCreateZeros(size_t size, size_t chunkSize, size_t alignment) {
     Arena result = {};
-    
+
     result = arenaCreate(size, chunkSize, alignment);
     cursorClear(&result.cursorNode->cursor, 0);
-    
+
     return result;
 }
 
 static void *
 arenaPush(Arena *arena, size_t size) {
     void *result = 0x0;
-    
+
     assert(arena);
-    
+
     if(size) {
         MemoryCursorNode *cursorNode = arena->cursorNode;
         if(!cursorNode) {
             cursorNode = arenaNewNode(arena, size);
         }
-        
+
         MemoryCursor *cursor = &cursorNode->cursor;
         size_t bytesLeft = cursorFreeBytes(cursor);
         // Calculates how many bytes we need to add to be aligned on the 16 bytes.
         size_t paddingNeeded = (0x10 - ((size_t)cursor->cursorPointer & 0xf)) & 0xf;
-        
+
         if(size + paddingNeeded > bytesLeft) {
             cursorNode = arenaNewNode(arena, size + paddingNeeded);
             cursor = &cursorNode->cursor;
         }
-        
+
         cursor->cursorPointer += paddingNeeded;
         result = cursor->cursorPointer;
         cursor->cursorPointer += size;
+
+#ifdef SANITIZE
+        static _Thread_local u64 poisonState = 0x9E3779B97F4A7C15ull;
+        u8 *bytes = (u8 *)result;
+        for(size_t i = 0; i < size; i++) {
+            poisonState ^= poisonState << 13;
+            poisonState ^= poisonState >> 7;
+            poisonState ^= poisonState << 17;
+            bytes[i] = (u8)poisonState;
+        }
+#endif
     }
-    
+
+    return result;
+}
+
+static u64
+arenaPos(Arena *arena) {
+    u64 result = 0;
+
+    if(arena) {
+        MemoryCursorNode *toCount = 0x0;
+        for(MemoryCursorNode *cursorNode = arena->cursorNode;
+            cursorNode != 0x0;
+            cursorNode = cursorNode->next) {
+            if(toCount) {
+                result += cursorTakenBytes(&toCount->cursor);
+            }
+
+            toCount = cursorNode;
+        }
+
+        if(toCount) {
+            result += cursorTakenBytes(&toCount->cursor);
+        }
+    }
+
     return result;
 }
 
@@ -338,23 +416,65 @@ static void
 arenaPop(Arena *arena, size_t size) {
     assert(arena);
 
-    if(size) {
-        MemoryCursorNode *cursorNode = arena->cursorNode;
-        if(!cursorNode) {
-            return;
-        }
+    while(size > 0 && arena->cursorNode) {
+        MemoryCursorNode *node = arena->cursorNode;
+        MemoryCursor *cursor = &node->cursor;
+        u64 taken = cursorTakenBytes(cursor);
 
-        while(size > 0) {
-            MemoryCursor *cursor = &cursorNode->cursor;
-            if(size > cursorTakenBytes(cursor)) {
-                size -= cursorTakenBytes(cursor);
-                cursor->cursorPointer = cursor->basePointer;
-                cursorNode = cursorNode->next;
-            } else {
-                cursor->cursorPointer -= size;
+        if(size >= taken) {
+            size -= taken;
+            cursor->cursorPointer = cursor->basePointer;
+            if(node->next == 0x0) {
                 break;
             }
+            arena->cursorNode = node->next;
+            SLL_STACK_PUSH(arena->freeNode, node);
+        } else {
+            cursor->cursorPointer -= size;
+            size = 0;
         }
+    }
+}
+
+static void
+arenaPopZero(Arena *arena, size_t size) {
+    assert(arena);
+
+    while(size > 0 && arena->cursorNode) {
+        MemoryCursorNode *node = arena->cursorNode;
+        MemoryCursor *cursor = &node->cursor;
+        u64 taken = cursorTakenBytes(cursor);
+
+        if(size >= taken) {
+            memset(cursor->basePointer, 0, taken);
+            size -= taken;
+            cursor->cursorPointer = cursor->basePointer;
+            if(node->next == 0x0) {
+                break;
+            }
+            arena->cursorNode = node->next;
+            SLL_STACK_PUSH(arena->freeNode, node);
+        } else {
+            memset(cursor->cursorPointer - size, 0, size);
+            cursor->cursorPointer -= size;
+            size = 0;
+        }
+    }
+}
+
+static void
+arenaPopTo(Arena *arena, size_t pos) {
+    size_t currentPos = arenaPos(arena);
+    if(currentPos > pos) {
+        arenaPop(arena, currentPos - pos);
+    }
+}
+
+static void
+arenaPopToZero(Arena *arena, size_t pos) {
+    size_t currentPos = arenaPos(arena);
+    if(currentPos > pos) {
+        arenaPopZero(arena, currentPos - pos);
     }
 }
 
@@ -405,6 +525,11 @@ isAlphabet(char c) {
 }
 
 static bool
+isLowerAlphabet(char c) {
+    return (c >= 'a' & c <= 'z');
+}
+
+static bool
 isDigit(char c) {
     return (c >= '0' & c <= '9');
 }
@@ -431,6 +556,15 @@ stringPush(Arena *arena, size_t size) {
     return string;
 }
 
+static String
+stringCopy(Arena *arena, String v) {
+    String string = {};
+    string.data = arrayPush(arena, u8, v.size);
+    string.size = v.size;
+    memcpy(string.data, v.data, v.size);
+    return string;
+}
+
 static s32
 stringCompare(String a, String b){
     s32 result = 0;
@@ -450,15 +584,53 @@ stringCompare(String a, String b){
     return(result);
 }
 
+static String
+stringTrimLeft(String str) {
+    while(str.size > 0 && isWhitespace(str.data[0])) {
+        str.data++;
+        str.size--;
+    }
+
+    return str;
+}
+
+static String
+stringTrim(String str) {
+    while(str.size > 0 && isWhitespace(str.data[0])) {
+        str.data++;
+        str.size--;
+    }
+
+    while(str.size > 0 && isWhitespace(str.data[str.size - 1])) {
+        str.size--;
+    }
+
+    return str;
+}
+
+static String
+stringUnixLines(String a){
+    size_t size = 0;
+
+    for (size_t i = 0; i < a.size; i += 1) {
+        if(a.data[i] != '\r') {
+            a.data[size++] = a.data[i];
+        }
+    }
+
+    a.size = size;
+    return a;
+}
+
 static SplitIterator
 stringSplit(String string, char delim) {
     SplitIterator it = { };
-    
+
     it.string = (char *)string.data;
     it.strLength = string.size;
     it.head = (char *)string.data;
     it.delim = delim;
-    
+
     return it;
 }
 
@@ -483,6 +655,17 @@ stringStartsWith(String string, String prefix) {
     } else {
         string.size = prefix.size;
         return stringMatch(string, prefix);
+    }
+}
+
+static bool
+stringEndsWith(String string, String suffix) {
+    if(string.size < suffix.size) {
+        return false;
+    } else {
+        string.data += (string.size - suffix.size);
+        string.size = suffix.size;
+        return stringMatch(string, suffix);
     }
 }
 
@@ -518,26 +701,20 @@ stringToInteger(String string) {
 static String
 stringNextInSplit(SplitIterator *it) {
     String result = { };
-    
+
     size_t readLength = (size_t)(it->head - it->string);
-    
-    if(readLength < it->strLength) {
-        char *head = it->head;
-        result.data = (u8 *)head;
-        size_t toRead = it->strLength - readLength;
-        for(size_t i = 0; (i < toRead) && (head[0] != it->delim); i++) {
-            head++;
-            result.size += 1;
-        }
-        
-        if(head[0] == it->delim) {
-            head++;
-        }
-        it->head = head;
-    } else {
-        result.data = 0x0;
+    if(readLength >= it->strLength) {
+        return result;
     }
-    
+
+    size_t remaining = it->strLength - readLength;
+    char *found = memchr(it->head, it->delim, remaining);
+    size_t read = found ? (size_t)(found - it->head) : remaining;
+
+    result.data = (u8 *)it->head;
+    result.size = read;
+
+    it->head += read + (found ? 1 : 0);
     return result;
 }
 
@@ -551,7 +728,7 @@ stringConsumeIteratorIntoString(SplitIterator it)
 
     result.data = (u8 *)it.head;
     result.size = toRead;
-    
+
     return result;
 }
 
@@ -570,7 +747,7 @@ subStringUntilDelimiter(String string, u32 startOffset, u32 endOffset, char deli
 }
 
 static int
-vsnprintf(char *buffer, size_t size, const char *format, va_list args) {
+mr_vsnprintf(char *buffer, size_t size, const char *format, va_list args) {
     u32 written = 0;
 
     while(*format) {
@@ -637,9 +814,10 @@ stringPushfv(Arena *arena, const char *format, va_list args) {
     va_list args2;
     va_copy(args2, args);
 
-    u32 size = vsnprintf(0x0, 0, format, args);
+    u32 size = mr_vsnprintf(0x0, 0, format, args) + 1;
     String result = stringPush(arena, size);
-    vsnprintf((char *)result.data, size, format, args2);
+    mr_vsnprintf((char *)result.data, size, format, args2);
+    result.data[size - 1] = 0;
     return result;
 }
 
@@ -654,64 +832,28 @@ stringPushf(Arena *arena, const char *format, ...) {
 }
 
 typedef struct ByteConsumer {
-    u8 *data;
     u8 *head;
-    u32 length;
+    u8 *end;
 } ByteConsumer;
 
-static u32
-consumerGood(ByteConsumer *c) {
-    return (c->head - c->data) < c->length;
-}
+static ByteConsumer
+createByteConsumer(u8 *data, u32 length) {
+    ByteConsumer result = {
+        .head = data,
+        .end = data + length,
+    };
 
-static u32
-consumerGoodN(ByteConsumer *c, u32 size) {
-    return ((c->head - c->data) + size - 1) < c->length;
-}
-
-static void
-advanceN(ByteConsumer *c, u32 size) {
-    c->head += size;
+    return result;
 }
 
 static u8
 consumeByte(ByteConsumer *c) {
-    assert(consumerGood(c));
     return *(c->head++);
 }
 
 static u8
 peekByte(ByteConsumer *c) {
-    assert(consumerGood(c));
     return *(c->head);
-}
-
-static u16
-consumeWord(ByteConsumer *c) {
-    assert(consumerGoodN(c, 2));
-    u16 result = *(u16 *)c->head;
-    c->head += 2;
-    return result;
-}
-
-static u16
-peekWord(ByteConsumer *c) {
-    assert(consumerGoodN(c, 2));
-    return *(u16 *)c->head;
-}
-
-static u32
-consumeDWord(ByteConsumer *c) {
-    assert(consumerGoodN(c, 4));
-    u32 result = *(u32 *)c->head;
-    c->head += 4;
-    return result;
-}
-
-static u32
-peekDWord(ByteConsumer *c) {
-    assert(consumerGoodN(c, 4));
-    return *(u32 *)c->head;
 }
 
 static String
@@ -735,6 +877,12 @@ typedef struct StringList {
 #ifdef WASM
 #include <wasm_simd128.h>
 #endif
+
+// The tokenizer requires a NUL terminator and compares keywords with
+// unaligned 8 byte loads that may reach past the last input byte.
+#define INPUT_PADDING_SIZE 16
+
+
 
 static bool
 isMultiplePO2(u32 a, u32 b) {
@@ -783,7 +931,7 @@ static String
 neutralizeUnicode(const char *string, s32 len, Arena *arena) {
 #ifdef WASM
     String result = {
-        .data = arrayPush(arena, u8, len),
+        .data = arrayPush(arena, u8, len + INPUT_PADDING_SIZE),
         .size = 0,
     };
 
@@ -818,6 +966,7 @@ neutralizeUnicode(const char *string, s32 len, Arena *arena) {
         processUtf8Byte(string, len, &result, &i);
     }
 
+    memset(result.data + result.size, 0, INPUT_PADDING_SIZE);
     return result;
 #else
     static u8 followingByteCount[] = {
@@ -828,7 +977,7 @@ neutralizeUnicode(const char *string, s32 len, Arena *arena) {
     };
 
     String result = {
-        .data = arrayPush(arena, u8, len),
+        .data = arrayPush(arena, u8, len + INPUT_PADDING_SIZE),
         .size = 0,
     };
 
@@ -855,6 +1004,7 @@ neutralizeUnicode(const char *string, s32 len, Arena *arena) {
         }
     }
 
+    memset(result.data + result.size, 0, INPUT_PADDING_SIZE);
     return result;
 #endif
 }
@@ -875,8 +1025,10 @@ static U16Bucket *
 listPushU16(U16List *list, u16 value, Arena *arena) {
     U16Bucket *bucket = 0x0;
     if(list->count == 0) {
-        assert(list->first == 0x0 && list->last == 0x0);
+        assert(list->first == 0x0);
+        assert(list->last == 0x0);
         bucket = structPush(arena, U16Bucket);
+        bucket->count = 0;
         SLL_QUEUE_PUSH(list->first, list->last, bucket);
     } else {
         bucket = list->last;
@@ -884,6 +1036,7 @@ listPushU16(U16List *list, u16 value, Arena *arena) {
 
     if(bucket->count >= ARRAY_LENGTH(bucket->values)) {
         bucket = structPush(arena, U16Bucket);
+        bucket->count = 0;
         SLL_QUEUE_PUSH(list->first, list->last, bucket);
     }
 
@@ -904,3 +1057,250 @@ listGetU16(U16List *list, u32 index) {
     return bucket->values[index % ARRAY_LENGTH(bucket->values)];
 }
 
+#ifndef WASM
+static String
+readFile(Arena *arena, const char *path) {
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        return (String){0};
+    }
+
+    struct stat st;
+    if (fstat(fd, &st) != 0) {
+        return (String){0};
+    }
+
+    u64 len = (u64)st.st_size;
+    u8 *content = arrayPush(arena, u8, len + 1);
+
+    ssize_t n = read(fd, content, len);
+    assert(n == len);
+    close(fd);
+
+    content[len] = 0;
+    return (String){ .data = content, .size = (u32)(n >= 0 ? n : 0) };
+}
+#endif
+
+#define ANSI_RESET   "\x1b[0m"
+#define ANSI_RED     "\x1b[31m"
+#define ANSI_CYAN    "\x1b[36m"
+#define ANSI_GREEN   "\x1b[32m"
+#define ANSI_GREY    "\x1b[90m"
+#define ANSI_MAGENTA "\x1b[35m"
+#define ANSI_YELLOW  "\x1b[33m"
+#define ANSI_BLUE    "\x1b[34m"
+
+#define ANSI_BOLD         "\033[1m"
+#define ANSI_DIM          "\033[2m"
+
+#define ANSI_CYAN_LIGHT    "\x1b[96m"
+#define ANSI_GREEN_LIGHT   "\x1b[92m"
+#define ANSI_MAGENTA_LIGHT "\x1b[95m"
+#define ANSI_WHITE_BRIGHT "\033[97m"
+
+typedef struct Buffer {
+    u8 *data;
+    size_t size;
+    size_t capacity;
+} Buffer;
+
+typedef struct ByteConcatenator {
+    Buffer buffers[32];
+    u32 bufferCount;
+    u32 activeBuffer;
+    u32 capacity;
+    Arena *arena;
+} ByteConcatenator;
+
+static ByteConcatenator
+byteConcatenatorInit(Arena *arena, u32 capacity) {
+    return (ByteConcatenator){
+        .arena = arena,
+        .capacity = capacity,
+        .activeBuffer = ((u32)-1)
+    };
+}
+
+static void
+byteConcatenatorPush(ByteConcatenator *c) {
+    u8 *data = arrayPush(c->arena, u8, c->capacity);
+
+    c->buffers[c->bufferCount++] = (Buffer){ .data = data, .size = 0, .capacity = c->capacity };
+    c->activeBuffer += 1;
+}
+
+static Buffer *
+byteConcatenatorGetCurrentBuffer(ByteConcatenator *c) {
+    if(c->activeBuffer == -1) {
+        return 0x0;
+    }
+
+    return c->buffers + c->activeBuffer;
+}
+
+static void
+byteConcatenatorPushBytes(ByteConcatenator *c, u8 *bytes, u32 count) {
+    assert(count < c->capacity);
+
+    Buffer *buffer = byteConcatenatorGetCurrentBuffer(c);
+    if(buffer == 0x0 || buffer->size + count >= buffer->capacity) {
+        byteConcatenatorPush(c);
+        buffer = byteConcatenatorGetCurrentBuffer(c);
+    }
+
+    u8 *ptr = (buffer->data + buffer->size);
+    memcpy(ptr, bytes, count);
+    buffer->size += count;
+}
+
+static void
+byteConcatenatorPushString(ByteConcatenator *c, String str) {
+    byteConcatenatorPushBytes(c, str.data, str.size);
+}
+
+static Buffer
+byteConcatenatorFinish(ByteConcatenator *c) {
+    if(c->bufferCount == 1) {
+        return byteConcatenatorGetCurrentBuffer(c)[0];
+    }
+
+    u32 totalMemoryUsed = 0;
+    for(u32 i = 0; i < c->bufferCount; i++) {
+        totalMemoryUsed += c->buffers[i].capacity;
+    }
+
+    u8 *data = arrayPush(c->arena, u8, totalMemoryUsed);
+    u8 *head = data;
+    u32 outputSize = 0;
+    for(u32 i = 0; i < c->bufferCount; i++) {
+        u32 count = c->buffers[i].size;
+        outputSize += count;
+
+        memcpy(head, c->buffers[i].data, count);
+        head += count;
+    }
+
+    return (Buffer) { .data = data, .size = outputSize };
+}
+
+static u64
+log10I(u64 v) {
+    u64 result = 0;
+    if (v >= 10000000000000000000ULL) return 19;
+    if (v >= 1000000000000000000ULL) return 18;
+    if (v >= 100000000000000000ULL) return 17;
+    if (v >= 10000000000000000ULL) return 16;
+    if (v >= 1000000000000000ULL) return 15;
+    if (v >= 100000000000000ULL) return 14;
+    if (v >= 10000000000000ULL) return 13;
+    if (v >= 1000000000000ULL) return 12;
+    if (v >= 100000000000ULL) return 11;
+    if (v >= 10000000000ULL) return 10;
+    if (v >= 1000000000ULL) return 9;
+    if (v >= 100000000ULL) return 8;
+    if (v >= 10000000ULL) return 7;
+    if (v >= 1000000ULL) return 6;
+    if (v >= 100000ULL) return 5;
+    if (v >= 10000ULL) return 4;
+    if (v >= 1000ULL) return 3;
+    if (v >= 100ULL) return 2;
+    if (v >= 10ULL) return 1;
+    return 0;
+}
+
+static u64
+base10DigitCount(u64 v) {
+    return log10I(v) + 1;
+}
+
+#define MEMCHR2_BLOCK_SIZE 64
+
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+_Static_assert(MEMCHR2_BLOCK_SIZE <= 255, "block offset must fit in a uint8_t");
+#endif
+
+#if defined(__AVX512BW__)
+#define MEMCHR2_VECTOR_WIDTH 64
+#elif defined(__AVX2__)
+#define MEMCHR2_VECTOR_WIDTH 32
+#else
+#define MEMCHR2_VECTOR_WIDTH 16
+#endif
+
+static inline uint64_t memchr2_read_u64(const uint8_t *p) {
+    uint64_t w;
+    memcpy(&w, p, sizeof(w));
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    w = __builtin_bswap64(w);
+#endif
+    return w;
+}
+
+static inline unsigned memchr2_trailing_zero_bits(uint64_t x) {
+#if defined(__GNUC__) || defined(__clang__)
+    return (unsigned)__builtin_ctzll(x);
+#else
+    unsigned n = 0;
+    while ((x & 1) == 0) {
+        x >>= 1;
+        n++;
+    }
+    return n;
+#endif
+}
+
+/* Sets bit 7 of every byte that is zero, with no cross-byte borrows. */
+static inline uint64_t memchr2_zero_byte_flags(uint64_t x) {
+    const uint64_t low_bits = 0x7F7F7F7F7F7F7F7FULL;
+    const uint64_t high_bits = 0x8080808080808080ULL;
+    return ~(((x & low_bits) + low_bits) | x) & high_bits;
+}
+
+static inline int memchr2_block_has_pair(const uint8_t *restrict block, uint8_t ch1, uint8_t ch2) {
+    unsigned char any = 0;
+#if defined(__clang__)
+#pragma clang loop vectorize_width(MEMCHR2_VECTOR_WIDTH) interleave(enable)
+#elif defined(__GNUC__)
+#pragma GCC ivdep
+#endif
+    for (size_t i = 0; i < MEMCHR2_BLOCK_SIZE; i++) {
+        any += (block[i] == ch1) & (block[i + 1] == ch2);
+    }
+    return any;
+}
+
+const uint8_t *memchr2(const uint8_t *data, size_t len, uint8_t ch1, uint8_t ch2) {
+    if (len < 2) {
+        return NULL;
+    }
+
+    const uint64_t splat1 = (uint64_t)ch1 * 0x0101010101010101ULL;
+    const uint64_t splat2 = (uint64_t)ch2 * 0x0101010101010101ULL;
+
+    /* A block of starts needs one byte past its end to test the pair. */
+    size_t i = 0;
+    while (i + MEMCHR2_BLOCK_SIZE < len) {
+        if (memchr2_block_has_pair(data + i, ch1, ch2)) {
+            for (size_t j = 0; j < MEMCHR2_BLOCK_SIZE; j += 8) {
+                const uint64_t flags1 = memchr2_zero_byte_flags(memchr2_read_u64(data + i + j) ^ splat1);
+                if (flags1 != 0) {
+                    const uint64_t flags2 = memchr2_zero_byte_flags(memchr2_read_u64(data + i + j + 1) ^ splat2);
+                    const uint64_t matches = flags1 & flags2;
+                    if (matches != 0) {
+                        return data + i + j + (memchr2_trailing_zero_bits(matches) >> 3);
+                    }
+                }
+            }
+        }
+        i += MEMCHR2_BLOCK_SIZE;
+    }
+
+    for (; i + 1 < len; i++) {
+        if (data[i] == ch1 && data[i + 1] == ch2) {
+            return data + i;
+        }
+    }
+
+    return NULL;
+}

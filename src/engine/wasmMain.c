@@ -2,6 +2,7 @@
 #include "./src/engine/tokenize.c"
 #include "./src/engine/yulLexer.c"
 #include "./src/engine/parser.c"
+#include "./src/engine/serializer.c"
 
 static String result = { 0 };
 

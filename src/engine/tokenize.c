@@ -6,13 +6,14 @@ enum {
     TokenType_Interface,
     TokenType_Struct,
     TokenType_Private,
-    TokenType_Immutable,
     TokenType_Transient,
-    TokenType_Layout,
+    TokenType_Immutable,
     TokenType_Constant,
     TokenType_Function,
     TokenType_Internal,
     TokenType_Pure,
+    TokenType_At,
+    TokenType_Layout,
     TokenType_Payable,
     TokenType_New,
     TokenType_Return,
@@ -22,7 +23,6 @@ enum {
     TokenType_For,
     TokenType_Import,
     TokenType_As,
-    TokenType_At,
     TokenType_Is,
     TokenType_From,
     TokenType_External,
@@ -41,6 +41,7 @@ enum {
     TokenType_Error,
     TokenType_Using,
     TokenType_Global,
+    TokenType_Delete,
     TokenType_True,
     TokenType_False,
     TokenType_Unchecked,
@@ -67,8 +68,10 @@ enum {
     TokenType_Days,
     TokenType_Weeks,
     TokenType_Years,
-    TokenType_Delete,
     TokenType_Exclamation,
+    TokenType_Tylde,
+    TokenType_PlusPlus,
+    TokenType_MinusMinus,
     TokenType_Plus,
     TokenType_Minus,
     TokenType_Percent,
@@ -81,9 +84,6 @@ enum {
     TokenType_LeftShift,
     TokenType_RightShift,
     TokenType_RightShiftZero,
-    TokenType_Tylde,
-    TokenType_PlusPlus,
-    TokenType_MinusMinus,
     TokenType_LTick,
     TokenType_RTick,
     TokenType_LeftEqual,
@@ -120,7 +120,6 @@ enum {
     TokenType_UnicodeStringLit,
     TokenType_NumberLit,
     TokenType_HexNumberLit,
-    TokenType_Comment,
     TokenType_Constructor,
     TokenType_Szabo,
     TokenType_Finney,
@@ -129,6 +128,9 @@ enum {
 };
 
 typedef u16 TokenType;
+
+#define TOKEN_TYPE_MASK          ((TokenType)0x7fff)
+#define TOKEN_COMMENT_AFTER_FLAG ((TokenType)0x8000)
 
 #define INVALID_TOKEN_ID ((u32)(-1))
 typedef u32 TokenId;
@@ -155,6 +157,8 @@ typedef struct TokenizeResult {
     String *tokenStrings;
     u32 count;
     u32 capacity;
+
+    u32 sourceSize;
 } TokenizeResult;
 
 static String
@@ -167,8 +171,9 @@ tokenTypeToString(TokenType tokenType) {
         case TokenType_Interface: return LIT_TO_STR("Interface");
         case TokenType_Struct: return LIT_TO_STR("Struct");
         case TokenType_Private: return LIT_TO_STR("Private");
-        case TokenType_Immutable: return LIT_TO_STR("Immutable");
         case TokenType_Transient: return LIT_TO_STR("Transient");
+        case TokenType_Immutable: return LIT_TO_STR("Immutable");
+        case TokenType_At: return LIT_TO_STR("At");
         case TokenType_Layout: return LIT_TO_STR("Layout");
         case TokenType_Constant: return LIT_TO_STR("Constant");
         case TokenType_Function: return LIT_TO_STR("Function");
@@ -183,7 +188,6 @@ tokenTypeToString(TokenType tokenType) {
         case TokenType_For: return LIT_TO_STR("For");
         case TokenType_Import: return LIT_TO_STR("Import");
         case TokenType_As: return LIT_TO_STR("As");
-        case TokenType_At: return LIT_TO_STR("At");
         case TokenType_Is: return LIT_TO_STR("Is");
         case TokenType_From: return LIT_TO_STR("From");
         case TokenType_External: return LIT_TO_STR("External");
@@ -202,7 +206,7 @@ tokenTypeToString(TokenType tokenType) {
         case TokenType_Error: return LIT_TO_STR("Error");
         case TokenType_Using: return LIT_TO_STR("Using");
         case TokenType_Global: return LIT_TO_STR("Global");
-        case TokenType_Delete: return LIT_TO_STR("Delete");
+        case TokenType_Delete: return LIT_TO_STR("delete");
         case TokenType_True: return LIT_TO_STR("True");
         case TokenType_False: return LIT_TO_STR("False");
         case TokenType_Unchecked: return LIT_TO_STR("Unchecked");
@@ -231,48 +235,48 @@ tokenTypeToString(TokenType tokenType) {
         case TokenType_Years: return LIT_TO_STR("Years");
         case TokenType_Szabo: return LIT_TO_STR("Szabo");
         case TokenType_Finney: return LIT_TO_STR("Finney");
-        case TokenType_Exclamation: return LIT_TO_STR("Exclamation");
-        case TokenType_Plus: return LIT_TO_STR("Plus");
-        case TokenType_Minus: return LIT_TO_STR("Minus");
-        case TokenType_Percent: return LIT_TO_STR("Percent");
-        case TokenType_Divide: return LIT_TO_STR("Divide");
-        case TokenType_Star: return LIT_TO_STR("Star");
-        case TokenType_StarStar: return LIT_TO_STR("StarStar");
-        case TokenType_Ampersand: return LIT_TO_STR("Ampersand");
-        case TokenType_Pipe: return LIT_TO_STR("Pipe");
-        case TokenType_Carrot: return LIT_TO_STR("Carrot");
-        case TokenType_LeftShift: return LIT_TO_STR("LeftShift");
-        case TokenType_RightShift: return LIT_TO_STR("RightShift");
-        case TokenType_RightShiftZero: return LIT_TO_STR("RightShiftZero");
-        case TokenType_Tylde: return LIT_TO_STR("Tylde");
-        case TokenType_PlusPlus: return LIT_TO_STR("PlusPlus");
-        case TokenType_MinusMinus: return LIT_TO_STR("MinusMinus");
-        case TokenType_QuestionMark: return LIT_TO_STR("QuestionMark");
-        case TokenType_LeftEqual: return LIT_TO_STR("LeftEqual");
-        case TokenType_RightEqual: return LIT_TO_STR("RightEqual");
-        case TokenType_Equal: return LIT_TO_STR("Equal");
-        case TokenType_OrEqual: return LIT_TO_STR("OrEqual");
-        case TokenType_XorEqual: return LIT_TO_STR("XorEqual");
-        case TokenType_AndEqual: return LIT_TO_STR("AndEqual");
-        case TokenType_LeftShiftEqual: return LIT_TO_STR("LeftShiftEqual");
-        case TokenType_RightShiftEqual: return LIT_TO_STR("RightShiftEqual");
-        case TokenType_PlusEqual: return LIT_TO_STR("PlusEqual");
-        case TokenType_MinusEqual: return LIT_TO_STR("MinusEqual");
-        case TokenType_StarEqual: return LIT_TO_STR("StarEqual");
-        case TokenType_DivideEqual: return LIT_TO_STR("DivideEqual");
-        case TokenType_PercentEqual: return LIT_TO_STR("PercentEqual");
-        case TokenType_EqualEqual: return LIT_TO_STR("EqualEqual");
-        case TokenType_NotEqual: return LIT_TO_STR("NotEqual");
-        case TokenType_LogicalAnd: return LIT_TO_STR("LogicalAnd");
-        case TokenType_LogicalOr: return LIT_TO_STR("LogicalOr");
+        case TokenType_Exclamation: return LIT_TO_STR("!");
+        case TokenType_Plus: return LIT_TO_STR("+");
+        case TokenType_Minus: return LIT_TO_STR("-");
+        case TokenType_Percent: return LIT_TO_STR("%");
+        case TokenType_Divide: return LIT_TO_STR("/");
+        case TokenType_Star: return LIT_TO_STR("*");
+        case TokenType_StarStar: return LIT_TO_STR("**");
+        case TokenType_Ampersand: return LIT_TO_STR("&");
+        case TokenType_Pipe: return LIT_TO_STR("|");
+        case TokenType_Carrot: return LIT_TO_STR("^");
+        case TokenType_LeftShift: return LIT_TO_STR("<<");
+        case TokenType_RightShift: return LIT_TO_STR(">>");
+        case TokenType_RightShiftZero: return LIT_TO_STR(">>>");
+        case TokenType_Tylde: return LIT_TO_STR("~");
+        case TokenType_PlusPlus: return LIT_TO_STR("++");
+        case TokenType_MinusMinus: return LIT_TO_STR("--");
+        case TokenType_QuestionMark: return LIT_TO_STR("?");
+        case TokenType_LeftEqual: return LIT_TO_STR("<=");
+        case TokenType_RightEqual: return LIT_TO_STR(">=");
+        case TokenType_Equal: return LIT_TO_STR("=");
+        case TokenType_OrEqual: return LIT_TO_STR("|=");
+        case TokenType_XorEqual: return LIT_TO_STR("^=");
+        case TokenType_AndEqual: return LIT_TO_STR("&=");
+        case TokenType_LeftShiftEqual: return LIT_TO_STR("<<=");
+        case TokenType_RightShiftEqual: return LIT_TO_STR(">>=");
+        case TokenType_PlusEqual: return LIT_TO_STR("+=");
+        case TokenType_MinusEqual: return LIT_TO_STR("-=");
+        case TokenType_StarEqual: return LIT_TO_STR("*=");
+        case TokenType_DivideEqual: return LIT_TO_STR("/=");
+        case TokenType_PercentEqual: return LIT_TO_STR("%=");
+        case TokenType_EqualEqual: return LIT_TO_STR("==");
+        case TokenType_NotEqual: return LIT_TO_STR("!=");
+        case TokenType_LogicalAnd: return LIT_TO_STR("&&");
+        case TokenType_LogicalOr: return LIT_TO_STR("||");
         case TokenType_LBracket: return LIT_TO_STR("LBracket");
         case TokenType_RBracket: return LIT_TO_STR("RBracket");
         case TokenType_LBrace: return LIT_TO_STR("LBrace");
         case TokenType_RBrace: return LIT_TO_STR("RBrace");
         case TokenType_LParen: return LIT_TO_STR("LParen");
         case TokenType_RParen: return LIT_TO_STR("RParen");
-        case TokenType_LTick: return LIT_TO_STR("LTick");
-        case TokenType_RTick: return LIT_TO_STR("RTick");
+        case TokenType_LTick: return LIT_TO_STR("<");
+        case TokenType_RTick: return LIT_TO_STR(">");
         case TokenType_Colon: return LIT_TO_STR("Colon");
         case TokenType_Semicolon: return LIT_TO_STR("Semicolon");
         case TokenType_Comma: return LIT_TO_STR("Comma");
@@ -283,7 +287,6 @@ tokenTypeToString(TokenType tokenType) {
         case TokenType_NumberLit: return LIT_TO_STR("NumberLit");
         case TokenType_HexNumberLit: return LIT_TO_STR("HexNumberLit");
         case TokenType_UnicodeStringLit: return LIT_TO_STR("UnicodeStringLit");
-        case TokenType_Comment: return LIT_TO_STR("Comment");
         case TokenType_Constructor: return LIT_TO_STR("Constructor");
         case TokenType_Count: return LIT_TO_STR("Count");
         case TokenType_EOF: return LIT_TO_STR("EOF");
@@ -291,12 +294,30 @@ tokenTypeToString(TokenType tokenType) {
     }
 }
 
+static u32
+getBinaryOperatorPrecedence(TokenType type) {
+    static s8 LUT[] = {
+        -5, -5, -4, -4, -4, -3, -7, -9,
+        -8, -6, -6, -6, -10, -10, -10, -10,
+        -11, -11, -12, -13, -14, -15, -15, -15,
+        -15, -15, -15, -15, -15, -15, -15, -15
+    };
+
+    if(type >= TokenType_Plus && type <= TokenType_PercentEqual) {
+        return LUT[type - TokenType_Plus];
+    } else {
+        return 0;
+    }
+}
+
 static TokenIdBucket *
 listPushTokenId(TokenIdList *list, TokenId token, Arena *arena) {
     TokenIdBucket *bucket = 0x0;
     if(list->count == 0) {
-        assert(list->first == 0x0 && list->last == 0x0);
+        assert(list->first == 0x0);
+        assert(list->last == 0x0);
         bucket = structPush(arena, TokenIdBucket);
+        bucket->count = 0;
         SLL_QUEUE_PUSH(list->first, list->last, bucket);
     } else {
         bucket = list->last;
@@ -304,6 +325,7 @@ listPushTokenId(TokenIdList *list, TokenId token, Arena *arena) {
 
     if(bucket->count >= ARRAY_LENGTH(bucket->tokens)) {
         bucket = structPush(arena, TokenIdBucket);
+        bucket->count = 0;
         SLL_QUEUE_PUSH(list->first, list->last, bucket);
     }
 
@@ -325,55 +347,28 @@ listGetTokenId(TokenIdList *list, u32 index) {
 }
 
 static TokenizeResult
-allocateTokenSpace(Arena *arena, u32 capacity) {
+allocateTokenSpace(Arena *arena, u32 capacity, u32 sourceSize) {
     TokenizeResult result = {0};
     result.tokenTypes = arrayPush(arena, TokenType, capacity);
     result.tokenStrings = arrayPush(arena, String, capacity);
     result.capacity = capacity;
+    result.sourceSize = capacity;
     return result;
 }
 
 static TokenType
 getTokenType(TokenizeResult tokens, TokenId tokenId) {
-    return tokens.tokenTypes[tokenId];
+    return tokens.tokenTypes[tokenId] & TOKEN_TYPE_MASK;
+}
+
+static bool
+tokenHasCommentAfter(TokenizeResult tokens, TokenId tokenId) {
+    return tokens.tokenTypes[tokenId] >> 15;
 }
 
 static String
 getTokenString(TokenizeResult tokens, TokenId tokenId) {
     return tokens.tokenStrings[tokenId];
-}
-
-static void
-formatToken(String *output, TokenType tokenType, String string) {
-    u8 *head = output->data;
-
-    String token = tokenTypeToString(tokenType);
-    memcpy(head, token.data, token.size);
-    output->size += token.size;
-    head += token.size;
-
-    memcpy(head, " -> [ ", 6);
-    output->size += 6;
-    head += 6;
-
-    memcpy(head, string.data, string.size);
-    output->size += string.size;
-    head += string.size;
-
-    memcpy(head, " ]", 3);
-    output->size += 3;
-    head += 3;
-}
-
-static void
-printToken(Token token) {
-    u8 buffer[2048];
-    String message = {
-        .data = buffer,
-        .size = 0,
-    };
-    formatToken(&message, token.type, token.string);
-    javascriptPrintStringPtr(&message);
 }
 
 static void
@@ -385,89 +380,85 @@ pushToken(TokenizeResult *result, TokenType tokenType, String string) {
     result->count += 1;
 }
 
-static Token
-tokenizeNumberLiteral(ByteConsumer *c, u8 byte) {
-    u8 nextByte = peekByte(c);
-
-    if(byte == '0' && (nextByte == 'x' || nextByte == 'X')) {
-        String symbol = { .data = c->head - 1, .size = 2 };
-        consumeByte(c);
-
-        while(consumerGood(c)) {
-            u8 nextByte = peekByte(c);
-            if(!(isHexDigit(nextByte) || nextByte == '_')) {
-                break;
-            }
-
-            symbol.size += 1;
-            consumeByte(c);
-        }
-
-        return (Token) {
-            .type = TokenType_HexNumberLit,
-            .string = symbol,
-        };
-    } else {
-        String symbol = { .data = c->head - 1, .size = 1 };
-
-        while(consumerGood(c)) {
-            u8 nextByte = peekByte(c);
-            if(!(isDigit(nextByte) || nextByte == '_')) {
-                break;
-            }
-
-            symbol.size += 1;
-            consumeByte(c);
-        }
-
-        if(peekByte(c) == '.' && isDigit(peekString(c, 2).data[1])) {
-            symbol.size += 1;
-            consumeByte(c);
-        }
-
-        while(consumerGood(c)) {
-            u8 nextByte = peekByte(c);
-            if(!(isDigit(nextByte) || nextByte == '_')) {
-                break;
-            }
-
-            symbol.size += 1;
-            consumeByte(c);
-        }
-
-        if(peekByte(c) == 'e' || peekByte(c) == 'E') {
-            symbol.size += 1;
-            consumeByte(c);
-
-            if(peekByte(c) == '-') {
-                symbol.size += 1;
-                consumeByte(c);
-            }
-
-            while(consumerGood(c)) {
-                u8 nextByte = peekByte(c);
-                if(isDigit(nextByte) || nextByte == '_') {
-                    symbol.size += 1;
-                    consumeByte(c);
-                } else {
-                    break;
-                }
-            }
-        }
-
-        return (Token) {
-            .type = TokenType_NumberLit,
-            .string = symbol,
-        };
+static void
+markCommentAfterLastToken(TokenizeResult *result) {
+    if(result->count > 0) {
+        result->tokenTypes[result->count - 1] |= TOKEN_COMMENT_AFTER_FLAG;
     }
 }
 
+static const u8 isIdentifierChar[256] = {
+    ['_'] = 1, ['$'] = 1,
+    ['0' ... '9'] = 1,
+    ['A' ... 'Z'] = 1,
+    ['a' ... 'z'] = 1,
+};
+
+static const TokenType singleCharTokenLUT[256] = {
+    ['['] = TokenType_LBracket,
+    [']'] = TokenType_RBracket,
+    ['{'] = TokenType_LBrace,
+    ['}'] = TokenType_RBrace,
+    ['('] = TokenType_LParen,
+    [')'] = TokenType_RParen,
+    [':'] = TokenType_Colon,
+    [';'] = TokenType_Semicolon,
+    [','] = TokenType_Comma,
+    ['~'] = TokenType_Tylde,
+    ['?'] = TokenType_QuestionMark,
+};
+
+static const u8 charClass[256] = {
+    ['0'] = 0x3, ['1'] = 0x3, ['2'] = 0x3, ['3'] = 0x3, ['4'] = 0x3,
+    ['5'] = 0x3, ['6'] = 0x3, ['7'] = 0x3, ['8'] = 0x3, ['9'] = 0x3,
+
+    ['a'] = 0x2, ['b'] = 0x2, ['c'] = 0x2, ['d'] = 0x2, ['e'] = 0x2, ['f'] = 0x2,
+    ['A'] = 0x2, ['B'] = 0x2, ['C'] = 0x2, ['D'] = 0x2, ['E'] = 0x2, ['F'] = 0x2,
+
+    ['_'] = 0x3,
+};
+
+#define IS_DEC(b) (charClass[(b)] & 1)
+#define IS_HEX(b) (charClass[(b)] & 2)
+
+static Token
+tokenizeNumberLiteral(ByteConsumer *c, u8 byte) {
+    u8 *start = c->head - 1;
+    TokenType type = TokenType_NumberLit;
+    u8 next = peekByte(c);
+
+    if (byte == '0' && (next == 'x' || next == 'X')) {
+        consumeByte(c);
+        while (IS_HEX(peekByte(c))) consumeByte(c);
+        type = TokenType_HexNumberLit;
+    } else {
+        while (IS_DEC(peekByte(c))) consumeByte(c);
+
+        if(peekByte(c) == '.' && isDigit(peekString(c, 2).data[1])) {
+            consumeByte(c);
+            while (IS_DEC(peekByte(c))) consumeByte(c);
+        }
+
+        u8 e = peekByte(c);
+        if (e == 'e' || e == 'E') {
+            consumeByte(c);
+            u8 s = peekByte(c);
+            if (s == '-' || s == '+') consumeByte(c);
+            while (IS_DEC(peekByte(c))) consumeByte(c);
+        }
+    }
+
+    return (Token){
+        .type = type,
+        .string = { .data = start, .size = (size_t)(c->head - start) },
+    };
+}
+
 static TokenType
-categorizeSymbol(String symbol) {
+categorizeSymbolSwitch(String symbol) {
     switch(symbol.size) {
         case 2: {
             if(stringMatch(symbol, LIT_TO_STR("as"))) return TokenType_As;
-            if(stringMatch(symbol, LIT_TO_STR("at"))) return TokenType_At;
             if(stringMatch(symbol, LIT_TO_STR("do"))) return TokenType_Do;
             if(stringMatch(symbol, LIT_TO_STR("if"))) return TokenType_If;
             if(stringMatch(symbol, LIT_TO_STR("is"))) return TokenType_Is;
@@ -519,7 +510,6 @@ categorizeSymbol(String symbol) {
             if(stringMatch(symbol, LIT_TO_STR("revert"))) return TokenType_Revert;
             if(stringMatch(symbol, LIT_TO_STR("struct"))) return TokenType_Struct;
             if(stringMatch(symbol, LIT_TO_STR("finney"))) return TokenType_Finney;
-            if(stringMatch(symbol, LIT_TO_STR("layout"))) return TokenType_Layout;
             return TokenType_Symbol;
         } break;
         case 7: {
@@ -556,7 +546,6 @@ categorizeSymbol(String symbol) {
             if(stringMatch(symbol, LIT_TO_STR("immutable"))) return TokenType_Immutable;
             if(stringMatch(symbol, LIT_TO_STR("interface"))) return TokenType_Interface;
             if(stringMatch(symbol, LIT_TO_STR("unchecked"))) return TokenType_Unchecked;
-            if(stringMatch(symbol, LIT_TO_STR("transient"))) return TokenType_Transient;
             return TokenType_Symbol;
         }break;
         case 11: {
@@ -569,167 +558,174 @@ categorizeSymbol(String symbol) {
     }
 }
 
+#include "src/engine/table.h"
+
+static TokenType
+categorizeSymbolPTable(String symbol) {
+    const u8 *actual = symbol.data;
+    u32 size = (u32)symbol.size;
+
+    u32 preHash = (((u32)*(u16 *)actual) << 16) | ((u32)*(u16 *)(actual + size - 2));
+    u32 index = ((preHash * keywordHashC) >> keywordHashS) & 255;
+
+    if(keywordPreHashes[index] != preHash) {
+        return TokenType_Symbol;
+    }
+
+    if(keywordLens[index] != size) {
+        return TokenType_Symbol;
+    }
+
+    if(size <= 4) {
+        return keywordTypes[index];
+    }
+
+    const u8 *expected = (const u8 *)keywordTexts[index];
+    u64 diff = *(u64 *)actual ^ *(u64 *)expected;
+    if (size < 8) {
+        diff <<= (8 - size) << 3;
+    } else if (size > 8) {
+        diff |= *(u64 *)(actual + size - 8) ^ *(u64 *)(expected + size - 8);
+    }
+    return diff == 0 ? keywordTypes[index] : TokenType_Symbol;
+}
+
+static TokenType
+categorizeSymbol(String symbol) {
+    return categorizeSymbolPTable(symbol);
+}
+
 static u32
-consumeUntilNewline(ByteConsumer *c) {
-    u32 read = 0;
-#ifdef WASM
-    u32 SIMD_LANE_SIZE = sizeof(v128_t);
-
-    v128_t nlMask = wasm_i8x16_splat('\n');
-    for(;;) {
-        if(consumerGoodN(c, SIMD_LANE_SIZE)) {
-            String string = peekString(c, SIMD_LANE_SIZE);
-            v128_t bytes = wasm_v128_load(string.data);
-            v128_t nlCmp = wasm_i8x16_eq(bytes, nlMask);
-            u32 newlineMask = wasm_i8x16_bitmask(nlCmp);
-
-            if(newlineMask > 0) {
-                u32 toEat = countTrailingZeros(newlineMask);
-                toEat += 1; // we want to eat the newline as well
-                read += toEat;
-                advanceN(c, toEat);
-                break;
-            } else {
-                read += SIMD_LANE_SIZE;
-                advanceN(c, SIMD_LANE_SIZE);
-            }
-        } else {
-            while(consumerGood(c)) {
-                u8 nextByte = peekByte(c);
-                if(nextByte != '\n') {
-                    read += 1;
-                    consumeByte(c);
-                } else {
-                    break;
-                }
-            }
-
-            break;
-        }
-    }
-
-#else
-    while(consumerGood(c)) {
-        u8 nextByte = peekByte(c);
-        if(nextByte != '\n') {
-            read += 1;
-            consumeByte(c);
-        } else {
-            break;
-        }
-    }
-#endif
+consumeUntilDelimiter(ByteConsumer *c, u8 delimiter) {
+    u32 remaining = (size_t)(c->end - c->head);
+    u8 *found = memchr(c->head, delimiter, remaining);
+    u32 read = found ? (u32)(found - c->head) : remaining;
+    c->head += read;
     return read;
 }
 
 static u32
 consumeUntilMultilineCommentEnd(ByteConsumer *c) {
     u32 read = 0;
-#ifdef WASM
-    u32 SIMD_LANE_SIZE = sizeof(v128_t);
 
-    v128_t starMask = wasm_i8x16_splat('*');
-    v128_t slashMask = wasm_i8x16_splat('/');
-    for(;;) {
-        if(consumerGoodN(c, SIMD_LANE_SIZE)) {
-            String string = peekString(c, SIMD_LANE_SIZE);
-
-            v128_t bytes = wasm_v128_load(string.data);
-            v128_t starCmp = wasm_i8x16_eq(bytes, starMask);
-            u32 starMask = wasm_i8x16_bitmask(starCmp);
-
-            if(starMask > 0) {
-                if(countTrailingZeros(starMask) == 0) {
-                    v128_t slashCmp = wasm_i8x16_eq(bytes, slashMask);
-                    u32 slashMask = wasm_i8x16_bitmask(slashCmp);
-                    if(slashMask & 2) {
-                        read += 2;
-                        advanceN(c, 2);
-                        break;
-                    } else {
-                        read += 1;
-                        advanceN(c, 1);
-                    }
-                } else {
-                    u32 toEat = countTrailingZeros(starMask);
-                    read += toEat;
-                    advanceN(c, toEat);
-                }
-            } else {
-                read += SIMD_LANE_SIZE;
-                advanceN(c, SIMD_LANE_SIZE);
-            }
-        } else {
-            while(consumerGood(c)) {
-                String next2Bytes = peekString(c, 2);
-
-                if(stringMatch(next2Bytes, LIT_TO_STR("*/"))) {
-                    read += 2;
-                    consumeByte(c);
-                    consumeByte(c);
-                    break;
-                } else {
-                    read += 1;
-                    consumeByte(c);
-                }
-            }
-
+    while(peekByte(c)) {
+        u32 remaining = (size_t)(c->end - c->head) - 1;
+        u8 *found = memchr(c->head + 1, '/', remaining);
+        if(!found) {
+            read += remaining;
+            c->head += remaining;
             break;
         }
-    }
-#else
-    while(consumerGood(c)) {
-        String next2Bytes = peekString(c, 2);
-
-        if(stringMatch(next2Bytes, LIT_TO_STR("*/"))) {
-            read += 2;
-            consumeByte(c);
-            consumeByte(c);
-            break;
-        } else {
+        u32 skip = (u32)(found - c->head);
+        read += skip;
+        c->head = found;
+        if(found[-1] == '*') {
             read += 1;
-            consumeByte(c);
+            c->head += 1;
+            break;
         }
+        read += 1;
+        c->head += 1;
     }
-#endif
 
     return read;
 }
 
+static String
+parseStringWithEscapes(ByteConsumer *c, u8 delimiter) {
+    String symbol = { .data = c->head, .size = 0 };
+
+    u8 *start = c->head;
+    u8 *p = start;
+    for (;;) {
+        u8 *d = memchr(p, delimiter, (size_t)(c->end - p));
+        u8 *b = d;
+        while (b > start && b[-1] == '\\') b--;
+        if (((d - b) & 1) == 0) {
+            c->head = d + 1;
+
+            symbol.size = d - start;
+            return symbol;
+        }
+        p = d + 1;
+    }
+}
+
+#ifndef WASM
+static void
+printTokenHistogram(TokenizeResult *t) {
+    assert(t != 0x0);
+
+    u32 counts[TokenType_Count] = {0};
+    for(u32 i = 0; i < t->count; i++) {
+        TokenType type = getTokenType(*t, i);
+        assert(type < TokenType_Count);
+        counts[type] += 1;
+    }
+
+    u32 order[TokenType_Count];
+    for(u32 i = 0; i < TokenType_Count; i++) {
+        order[i] = i;
+    }
+
+    // Selection sort by count descending. Bounded, predictable, no recursion.
+    for(u32 i = 0; i < TokenType_Count; i++) {
+        u32 maxIndex = i;
+        for(u32 j = i + 1; j < TokenType_Count; j++) {
+            if(counts[order[j]] > counts[order[maxIndex]]) {
+                maxIndex = j;
+            }
+        }
+        u32 tmp = order[i];
+        order[i] = order[maxIndex];
+        order[maxIndex] = tmp;
+    }
+
+    u32 total = t->count;
+    printf("Node histogram (%u nodes total):\n", total);
+    for(u32 i = 0; i < TokenType_Count; i++) {
+        u32 type = order[i];
+        u32 count = counts[type];
+        if(count == 0) { break; }
+        double percent = total > 0 ? (100.0 * (double)count / (double)total) : 0.0;
+        printf("  %-36s %8u  %6.2f%%\n", tokenTypeToString(type).data, count, percent);
+    }
+}
+#endif
+
 static TokenizeResult
 tokenize(String source, Arena *arena) {
-    TokenizeResult result = allocateTokenSpace(arena, source.size);
+    TokenizeResult result = allocateTokenSpace(arena, source.size, source.size);
 
-    ByteConsumer c = {
-        .data = source.data,
-        .head = source.data,
-        .length = source.size,
-    };
+    assert(source.data[source.size] == 0);
+    ByteConsumer c = createByteConsumer(source.data, source.size);
+    while(true) {
+        while(isWhitespace(*c.head)) c.head++;
 
-    while(consumerGood(&c)) {
         u8 byte = consumeByte(&c);
-        if(isWhitespace(byte)) {
-            continue;
+        TokenType singleCharToken = singleCharTokenLUT[byte];
+        if(singleCharToken != TokenType_None) {
+            pushToken(&result, singleCharToken, (String){ .data = c.head - 1, .size = 1 });
         } else if(isAlphabet(byte) || byte == '_' || byte == '$') {
             String symbol = { .data = c.head - 1, .size = 1 };
 
-            while(consumerGood(&c)) {
-                u8 nextByte = peekByte(&c);
-                if(nextByte == '_' || nextByte == '$' || isAlphabet(nextByte) || isDigit(nextByte)) {
-                    symbol.size += 1;
-                    consumeByte(&c);
-                } else {
-                    break;
-                }
+            while(isIdentifierChar[c.head[0]] & isIdentifierChar[c.head[1]]) {
+                symbol.size += 2;
+                c.head += 2;
+            }
+            if(isIdentifierChar[*c.head]) {
+                symbol.size++;
+                c.head++;
             }
 
-            u8 nextByte = peekByte(&c);
-            if(stringMatch(symbol, LIT_TO_STR("hex")) && (nextByte == '"' || nextByte == '\'')) {
-                u8 delimiter = nextByte;
-                consumeByte(&c);
+            TokenType tokenType = categorizeSymbol(symbol);
+            if(tokenType != TokenType_HexStringLit && tokenType != TokenType_UnicodeStringLit) {
+                pushToken(&result, tokenType, symbol);
+            } else if(tokenType == TokenType_HexStringLit) {
+                u8 delimiter = consumeByte(&c);
                 String symbol = { .data = c.head, .size = 0 };
 
-                while(consumerGood(&c)) {
+                while(peekByte(&c)) {
                     u8 nextByte = consumeByte(&c);
                     if(nextByte == delimiter) {
                         break;
@@ -748,39 +744,25 @@ tokenize(String source, Arena *arena) {
                 }
 
                 pushToken(&result, TokenType_HexStringLit, symbol);
-            } else if(stringMatch(symbol, LIT_TO_STR("unicode")) && (nextByte == '"' || nextByte == '\'')) {
-                u8 delimiter = nextByte;
-                consumeByte(&c);
+            } else {
+                u8 delimiter = consumeByte(&c);
                 String symbol = { .data = c.head, .size = 0 };
-
-                while(consumerGood(&c)) {
-                    u8 nextByte = consumeByte(&c);
-                    if(nextByte == delimiter) {
-                        break;
-                    }
-                    symbol.size += 1;
-                }
+                symbol.size += consumeUntilDelimiter(&c, delimiter);
+                consumeByte(&c);
 
                 pushToken(&result, TokenType_UnicodeStringLit, symbol);
-            } else {
-                TokenType tokenType = categorizeSymbol(symbol);
-                pushToken(&result, tokenType, symbol);
             }
         } else if(byte == '/') {
             u8 nextByte = peekByte(&c);
 
             if(nextByte == '*') {
-                String symbol = { .data = c.head - 1, .size = 2 };
                 consumeByte(&c);
-                symbol.size += consumeUntilMultilineCommentEnd(&c);
-
-                // pushToken(&result, TokenType_Comment, symbol);
+                consumeUntilMultilineCommentEnd(&c);
+                markCommentAfterLastToken(&result);
             } else if(nextByte == '/') {
-                String symbol = { .data = c.head - 1, .size = 2 };
                 consumeByte(&c);
-                symbol.size += consumeUntilNewline(&c);
-
-                // pushToken(&result, TokenType_Comment, symbol);
+                consumeUntilDelimiter(&c, '\n');
+                markCommentAfterLastToken(&result);
             } else if(nextByte == '=') {
                 consumeByte(&c);
                 String symbol = { .data = c.head - 2, .size = 2 };
@@ -790,48 +772,14 @@ tokenize(String source, Arena *arena) {
                 pushToken(&result, TokenType_Divide, symbol);
             }
         } else if(byte == '"') {
-            String symbol = { .data = c.head, .size = 0 };
-            u32 escapeCount = 0;
-            while(consumerGood(&c)) {
-                u8 nextByte = consumeByte(&c);
-                if(nextByte == '"' && (escapeCount & 1) == 0) {
-                    break;
-                }
-
-                escapeCount = nextByte == '\\' ? escapeCount + 1 : 0;
-                symbol.size += 1;
-            }
-
+            String symbol = parseStringWithEscapes(&c, '"');
             pushToken(&result, TokenType_StringLit, symbol);
         } else if(byte == '\'') {
-            String symbol = { .data = c.head, .size = 0 };
-            u32 escapeCount = 0;
-            while(consumerGood(&c)) {
-                u8 nextByte = consumeByte(&c);
-                if(nextByte == '\'' && (escapeCount & 1) == 0) {
-                    break;
-                }
-
-                escapeCount = nextByte == '\\' ? escapeCount + 1 : 0;
-                symbol.size += 1;
-            }
-
+            String symbol = parseStringWithEscapes(&c, '\'');
             pushToken(&result, TokenType_StringLit, symbol);
         } else if(isDigit(byte)) {
             Token token = tokenizeNumberLiteral(&c, byte);
             pushToken(&result, token.type, token.string);
-        } else if(byte == '[') {
-            pushToken(&result, TokenType_LBracket, (String){ .data = c.head - 1, .size = 1 });
-        } else if(byte == ']') {
-            pushToken(&result, TokenType_RBracket, (String){ .data = c.head - 1, .size = 1 });
-        } else if(byte == '{') {
-            pushToken(&result, TokenType_LBrace, (String){ .data = c.head - 1, .size = 1 });
-        } else if(byte == '}') {
-            pushToken(&result, TokenType_RBrace, (String){ .data = c.head - 1, .size = 1 });
-        } else if(byte == '(') {
-            pushToken(&result, TokenType_LParen, (String){ .data = c.head - 1, .size = 1 });
-        } else if(byte == ')') {
-            pushToken(&result, TokenType_RParen, (String){ .data = c.head - 1, .size = 1 });
         } else if(byte == '<') {
             u8 nextByte = peekByte(&c);
             if(nextByte == '<') {
@@ -869,12 +817,6 @@ tokenize(String source, Arena *arena) {
             } else {
                 pushToken(&result, TokenType_RTick, (String){ .data = c.head - 1, .size = 1 });
             }
-        } else if(byte == ':') {
-            pushToken(&result, TokenType_Colon, (String){ .data = c.head - 1, .size = 1 });
-        } else if(byte == ';') {
-            pushToken(&result, TokenType_Semicolon, (String){ .data = c.head - 1, .size = 1 });
-        } else if(byte == ',') {
-            pushToken(&result, TokenType_Comma, (String){ .data = c.head - 1, .size = 1 });
         } else if(byte == '.') {
             u8 nextByte = peekByte(&c);
             if(isDigit(nextByte)) {
@@ -962,8 +904,6 @@ tokenize(String source, Arena *arena) {
             } else {
                 pushToken(&result, TokenType_Carrot, (String){ .data = c.head - 1, .size = 1 });
             }
-        } else if(byte == '~') {
-            pushToken(&result, TokenType_Tylde, (String){ .data = c.head - 1, .size = 1 });
         } else if(byte == '=') {
             u8 nextByte = peekByte(&c);
             if(nextByte == '=') {
@@ -972,18 +912,18 @@ tokenize(String source, Arena *arena) {
             } else {
                 pushToken(&result, TokenType_Equal, (String){ .data = c.head - 1, .size = 1 });
             }
-        } else if(byte == '?') {
-            pushToken(&result, TokenType_QuestionMark, (String){ .data = c.head - 1, .size = 1 });
+        } else if(byte == '\0') {
+            pushToken(&result, TokenType_EOF, (String){0});
+            goto end;
         } else {
             javascriptPrintString("Ouch! Unhandled character: ");
             javascriptPrintNumber(byte);
             assert(false);
         }
     }
+end:
 
-    pushToken(&result, TokenType_EOF, (String){0});
-
-    // arenaPop(arena, (result.capacity - result.count) * sizeof(Token));
+    // printTokenHistogram(&result);
 
     return result;
 }

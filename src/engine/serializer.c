@@ -1,14 +1,14 @@
-typedef struct Buffer {
+typedef struct OutputBuffer {
     u8 *data;
     size_t size;
     size_t capacity;
-} Buffer;
+} OutputBuffer;
 
 typedef struct Serializer {
     Arena *arena;
     TokenizeResult tokens;
     const u8 *inputStringBase;
-    Buffer buffers[16];
+    OutputBuffer buffers[16];
     u32 bufferCount;
     u32 activeBuffer;
 } Serializer;
@@ -19,11 +19,11 @@ static void
 pushOutputBuffer(Serializer *s, u32 size) {
     u8 *data = arrayPush(s->arena, u8, size);
 
-    s->buffers[s->bufferCount++] = (Buffer){ .data = data, .size = 0, .capacity = size };
+    s->buffers[s->bufferCount++] = (OutputBuffer){ .data = data, .size = 0, .capacity = size };
     s->activeBuffer += 1;
 }
 
-static Buffer *
+static OutputBuffer *
 getCurrentOutputBuffer(Serializer *s) {
     return s->buffers + s->activeBuffer;
 }
@@ -67,7 +67,7 @@ createSerializer(Arena *arena, const void *inputStringBase, TokenizeResult token
 
 static void
 pushU16(Serializer *s, u16 value) {
-    Buffer *buffer = getCurrentOutputBuffer(s);
+    OutputBuffer *buffer = getCurrentOutputBuffer(s);
     if(buffer->size + sizeof(u16) >= buffer->capacity) {
         pushOutputBuffer(s, buffer->capacity);
         buffer = getCurrentOutputBuffer(s);
@@ -80,7 +80,7 @@ pushU16(Serializer *s, u16 value) {
 
 static void
 pushU32(Serializer *s, u32 value) {
-    Buffer *buffer = getCurrentOutputBuffer(s);
+    OutputBuffer *buffer = getCurrentOutputBuffer(s);
     if(buffer->size + sizeof(u32) >= buffer->capacity) {
         pushOutputBuffer(s, buffer->capacity);
         buffer = getCurrentOutputBuffer(s);
@@ -91,9 +91,18 @@ pushU32(Serializer *s, u32 value) {
     buffer->size += sizeof(u32);
 }
 
+// Lists are intrusive and carry no length, so the count is written after the walk.
+static u32 *
+reserveU32(Serializer *s) {
+    pushU32(s, 0);
+    OutputBuffer *buffer = getCurrentOutputBuffer(s);
+    assert(buffer->size >= sizeof(u32));
+    return (u32 *)(buffer->data + buffer->size - sizeof(u32));
+}
+
 static void
 popU32(Serializer *s) {
-    Buffer *buffer = getCurrentOutputBuffer(s);
+    OutputBuffer *buffer = getCurrentOutputBuffer(s);
     if(buffer->size < 4) {
         assert(s->activeBuffer != 0);
         s->activeBuffer -= 1;
@@ -147,8 +156,99 @@ pushNodeHeader(Serializer *s, ASTNode *node) {
     pushByteRanges(s, node->startToken, node->endToken);
 }
 
+#define WIRE_LIST_MISSING 0xffffffff
+
+static bool
+isListMissing(ASTNode *first) {
+    return first == (ASTNode *)MISSING_ELEMENT;
+}
+
+// The wire format predates the parser keeping modifiers as token ids and
+// reordering the token enum. These translate back to the codes the
+// deserializers index their string tables with.
+static u16
+wireFlag(TokenId token) {
+    return token != INVALID_TOKEN_ID ? 1 : 0;
+}
+
+static u16
+wireFunctionVisibility(Serializer *s, TokenId token) {
+    if(token == INVALID_TOKEN_ID) { return 0; }
+    switch(getTokenType(s->tokens, token)) {
+        case TokenType_Internal: return 1;
+        case TokenType_External: return 2;
+        case TokenType_Private: return 3;
+        case TokenType_Public: return 4;
+        default: assert(0); return 0;
+    }
+}
+
+static u16
+wireStateMutability(Serializer *s, TokenId token) {
+    if(token == INVALID_TOKEN_ID) { return 0; }
+    switch(getTokenType(s->tokens, token)) {
+        case TokenType_Pure: return 1;
+        case TokenType_View: return 2;
+        case TokenType_Payable: return 3;
+        case TokenType_Constant: return 4;
+        default: assert(0); return 0;
+    }
+}
+
+static u16
+wireVariableVisibility(Serializer *s, TokenId token) {
+    if(token == INVALID_TOKEN_ID) { return 0; }
+    switch(getTokenType(s->tokens, token)) {
+        case TokenType_Public: return 1;
+        case TokenType_Private: return 2;
+        case TokenType_Internal: return 3;
+        default: assert(0); return 0;
+    }
+}
+
+static u16
+wireVariableMutability(Serializer *s, TokenId token) {
+    if(token == INVALID_TOKEN_ID) { return 0; }
+    switch(getTokenType(s->tokens, token)) {
+        case TokenType_Constant: return 1;
+        case TokenType_Immutable: return 2;
+        case TokenType_Transient: return 3;
+        default: assert(0); return 0;
+    }
+}
+
+static u32
+wireDataLocation(Serializer *s, TokenId token) {
+    if(token == INVALID_TOKEN_ID) { return 0; }
+    switch(getTokenType(s->tokens, token)) {
+        case TokenType_Memory: return 1;
+        case TokenType_Storage: return 2;
+        case TokenType_Calldata: return 3;
+        case TokenType_Indexed: return 4;
+        default: assert(0); return 0;
+    }
+}
+
+#define WIRE_OPERATOR_BASE 68
+
+static u32
+wireOperator(u32 operator) {
+    if(operator == 0) { return 0; }
+    if(operator == TokenType_Delete) { return WIRE_OPERATOR_BASE; }
+    if(operator == TokenType_Exclamation) { return WIRE_OPERATOR_BASE + 1; }
+    if(operator >= TokenType_Tylde && operator <= TokenType_MinusMinus) {
+        return WIRE_OPERATOR_BASE + 14 + (operator - TokenType_Tylde);
+    }
+    if(operator >= TokenType_Plus && operator <= TokenType_RightShiftZero) {
+        return WIRE_OPERATOR_BASE + 2 + (operator - TokenType_Plus);
+    }
+    assert(operator >= TokenType_LTick);
+    assert(operator <= TokenType_PercentEqual);
+    return WIRE_OPERATOR_BASE + 17 + (operator - TokenType_LTick);
+}
+
 static void pushExpression(Serializer *s, ASTNode *node);
-static void pushParameters(Serializer *s, ASTNodeList *list);
+static void pushParameters(Serializer *s, ASTNode *first);
 
 static void
 pushType(Serializer *s, ASTNode *node) {
@@ -180,10 +280,10 @@ pushType(Serializer *s, ASTNode *node) {
             }
         } break;
         case ASTNodeType_FunctionType: {
-            pushParameters(s, &node->functionTypeNode.parameters);
-            pushParameters(s, &node->functionTypeNode.returnParameters);
-            pushU16(s, node->functionTypeNode.visibility);
-            pushU16(s, node->functionTypeNode.stateMutability);
+            pushParameters(s, node->functionTypeNode.firstParameter);
+            pushParameters(s, node->functionTypeNode.firstReturnParameter);
+            pushU16(s, wireFunctionVisibility(s, node->functionTypeNode.visibility));
+            pushU16(s, wireStateMutability(s, node->functionTypeNode.stateMutability));
         } break;
         default: {
             assert(0);
@@ -198,20 +298,30 @@ pushVariableDeclaration(Serializer *s, ASTNode *node) {
     ASTNodeVariableDeclaration *decl = &node->variableDeclarationNode;
     pushType(s, decl->type);
     pushTokenStringById(s, decl->name);
-    pushU32(s, decl->dataLocation);
+    pushU32(s, wireDataLocation(s, decl->dataLocation));
 }
 
 static void
-pushCallArgumentList(Serializer *s, ASTNodeList *expressions, TokenIdList *names) {
-    pushU32(s, expressions->count);
-    if(expressions->count == -1) {
+pushExpressionList(Serializer *s, ASTNode *first) {
+    assert(!isListMissing(first));
+
+    u32 *count = reserveU32(s);
+    u32 pushed = 0;
+    for(ASTNode *expression = first; expression != 0x0; expression = expression->next) {
+        pushExpression(s, expression);
+        pushed += 1;
+    }
+    *count = pushed;
+}
+
+static void
+pushCallArgumentList(Serializer *s, ASTNode *firstExpression, TokenIdList *names) {
+    if(isListMissing(firstExpression)) {
+        pushU32(s, WIRE_LIST_MISSING);
         return;
     }
 
-    ASTNodeLink *argument = expressions->head;
-    for(u32 i = 0; i < expressions->count; i++, argument = argument->next) {
-        pushExpression(s, &argument->node);
-    }
+    pushExpressionList(s, firstExpression);
 
     pushU32(s, names->count);
     for(u32 i = 0; i < names->count; i++) {
@@ -257,25 +367,27 @@ pushExpression(Serializer *s, ASTNode *node) {
             pushTokenStringById(s, node->identifierExpressionNode.value);
         } break;
         case ASTNodeType_BinaryExpression: {
-            pushU32(s, node->binaryExpressionNode.operator);
+            pushU32(s, wireOperator(node->binaryExpressionNode.operator));
             pushExpression(s, node->binaryExpressionNode.left);
             pushExpression(s, node->binaryExpressionNode.right);
         } break;
         case ASTNodeType_TupleExpression: {
             ASTNodeTupleExpression *tuple = &node->tupleExpressionNode;
 
-            pushU32(s, tuple->elements.count);
-            ASTNodeLink *element = tuple->elements.head;
-            for(u32 i = 0; i < tuple->elements.count; i++, element = element->next) {
-                pushU16(s, element->node.type != ASTNodeType_None);
-                if(element->node.type != ASTNodeType_None) {
-                    pushExpression(s, &element->node);
+            u32 *count = reserveU32(s);
+            u32 pushed = 0;
+            for(ASTNode *element = tuple->firstElement; element != 0x0; element = element->next) {
+                pushU16(s, element->type != ASTNodeType_None);
+                if(element->type != ASTNodeType_None) {
+                    pushExpression(s, element);
                 }
+                pushed += 1;
             }
+            *count = pushed;
         } break;
         case ASTNodeType_UnaryExpression:
         case ASTNodeType_UnaryExpressionPostfix: {
-            pushU32(s, node->unaryExpressionNode.operator);
+            pushU32(s, wireOperator(node->unaryExpressionNode.operator));
             pushExpression(s, node->unaryExpressionNode.subExpression);
         } break;
         case ASTNodeType_NewExpression: {
@@ -285,7 +397,7 @@ pushExpression(Serializer *s, ASTNode *node) {
             ASTNodeFunctionCallExpression *function = &node->functionCallExpressionNode;
 
             pushExpression(s, function->expression);
-            pushCallArgumentList(s, &function->argumentsExpression, &function->argumentsName);
+            pushCallArgumentList(s, function->firstArgumentExpression, &function->argumentsName);
         } break;
         case ASTNodeType_BaseType: {
             String tokenString = getTokenString(s->tokens, node->baseTypeNode.typeName);
@@ -335,11 +447,7 @@ pushExpression(Serializer *s, ASTNode *node) {
         case ASTNodeType_InlineArrayExpression: {
             ASTNodeInlineArrayExpression *array = &node->inlineArrayExpressionNode;
 
-            pushU32(s, array->expressions.count);
-            ASTNodeLink *expression = array->expressions.head;
-            for(u32 i = 0; i < array->expressions.count; i++, expression = expression->next) {
-                pushExpression(s, &expression->node);
-            }
+            pushExpressionList(s, array->firstExpression);
         } break;
         case ASTNodeType_TerneryExpression: {
             ASTNodeTerneryExpression *ternery = &node->terneryExpressionNode;
@@ -353,11 +461,13 @@ pushExpression(Serializer *s, ASTNode *node) {
 
             pushByteRanges(s, named->listStartToken, named->listEndToken);
             pushU32(s, named->names.count);
-            ASTNodeLink *expression = named->expressions.head;
-            for(u32 i = 0; i < named->expressions.count; i++, expression = expression->next) {
-                pushTokenStringById(s, listGetTokenId(&named->names, i));
-                pushExpression(s, &expression->node);
+            u32 pushed = 0;
+            for(ASTNode *expression = named->firstExpression; expression != 0x0; expression = expression->next) {
+                pushTokenStringById(s, listGetTokenId(&named->names, pushed));
+                pushExpression(s, expression);
+                pushed += 1;
             }
+            assert(pushed == named->names.count);
         } break;
         default: {
             javascriptPrintNumber(node->type);
@@ -374,11 +484,13 @@ pushYulFunctionCall(Serializer *s, ASTNode *node) {
     ASTNodeYulFunctionCallExpression *function = &node->yulFunctionCallExpressionNode;
 
     pushTokenStringById(s, function->identifier);
-    pushU32(s, function->arguments.count);
-    ASTNodeLink *argument = function->arguments.head;
-    for(u32 i = 0; i < function->arguments.count; i++, argument = argument->next) {
-        pushYulExpression(s, &argument->node);
+    u32 *count = reserveU32(s);
+    u32 pushed = 0;
+    for(ASTNode *argument = function->firstArgument; argument != 0x0; argument = argument->next) {
+        pushYulExpression(s, argument);
+        pushed += 1;
     }
+    *count = pushed;
 }
 
 static void
@@ -417,18 +529,26 @@ pushYulExpression(Serializer *s, ASTNode *node) {
     }
 }
 
+static void pushStatement(Serializer *s, ASTNode *node);
+
+static void
+pushStatementList(Serializer *s, ASTNode *first) {
+    u32 *count = reserveU32(s);
+    u32 pushed = 0;
+    for(ASTNode *statement = first; statement != 0x0; statement = statement->next) {
+        pushStatement(s, statement);
+        pushed += 1;
+    }
+    *count = pushed;
+}
+
 static void
 pushStatement(Serializer *s, ASTNode *node) {
     pushNodeHeader(s, node);
 
     switch(node->type) {
         case ASTNodeType_BlockStatement: {
-            ASTNodeBlockStatement *block = &node->blockStatementNode;
-            pushU32(s, block->statements.count);
-            ASTNodeLink *statement = block->statements.head;
-            for(u32 i = 0; i < block->statements.count; i++, statement = statement->next) {
-                pushStatement(s, &statement->node);
-            }
+            pushStatementList(s, node->blockStatementNode.firstStatement);
         } break;
         case ASTNodeType_UncheckedBlockStatement: {
             ASTNodeUncheckedBlockStatement *unchecked = &node->uncheckedBlockStatementNode;
@@ -468,14 +588,16 @@ pushStatement(Serializer *s, ASTNode *node) {
         case ASTNodeType_VariableDeclarationTupleStatement: {
             ASTNodeVariableDeclarationTupleStatement *statement = &node->variableDeclarationTupleStatementNode;
 
-            ASTNodeLink *decl = statement->declarations.head;
-            pushU32(s, statement->declarations.count);
-            for(u32 i = 0; i < statement->declarations.count; i++, decl = decl->next) {
-                pushU32(s, decl->node.type != ASTNodeType_None);
-                if(decl->node.type != ASTNodeType_None) {
-                    pushVariableDeclaration(s, &decl->node);
+            u32 *count = reserveU32(s);
+            u32 pushed = 0;
+            for(ASTNode *decl = statement->firstDeclaration; decl != 0x0; decl = decl->next) {
+                pushU32(s, decl->type != ASTNodeType_None);
+                if(decl->type != ASTNodeType_None) {
+                    pushVariableDeclaration(s, decl);
                 }
+                pushed += 1;
             }
+            *count = pushed;
 
             pushExpression(s, statement->initialValue);
         } break;
@@ -519,18 +641,20 @@ pushStatement(Serializer *s, ASTNode *node) {
             ASTNodeTryStatement *statement = &node->tryStatementNode;
 
             pushExpression(s, statement->expression);
-            pushParameters(s, &statement->returnParameters);
+            pushParameters(s, statement->firstReturnParameter);
             pushStatement(s, statement->body);
 
-            pushU32(s, statement->catches.count);
-            ASTNodeLink *catchLink = statement->catches.head;
-            for(u32 i = 0; i < statement->catches.count; i++, catchLink = catchLink->next) {
-                ASTNodeCatchStatement *catch = &catchLink->node.catchStatementNode;
-                pushNodeHeader(s, &catchLink->node);
+            u32 *count = reserveU32(s);
+            u32 pushed = 0;
+            for(ASTNode *catchNode = statement->firstCatch; catchNode != 0x0; catchNode = catchNode->next) {
+                ASTNodeCatchStatement *catch = &catchNode->catchStatementNode;
+                pushNodeHeader(s, catchNode);
                 pushTokenStringById(s, catch->identifier);
-                pushParameters(s, &catch->parameters);
+                pushParameters(s, catch->firstParameter);
                 pushStatement(s, catch->body);
+                pushed += 1;
             }
+            *count = pushed;
         } break;
         case ASTNodeType_BreakStatement:
         case ASTNodeType_ContinueStatement: {
@@ -547,13 +671,7 @@ pushStatement(Serializer *s, ASTNode *node) {
             pushStatement(s, statement->body);
         } break;
         case ASTNodeType_YulBlockStatement: {
-            ASTNodeBlockStatement *statement = &node->blockStatementNode;
-
-            pushU32(s, statement->statements.count);
-            ASTNodeLink *it = statement->statements.head;
-            for(u32 i = 0; i < statement->statements.count; i++, it = it->next) {
-                pushStatement(s, &it->node);
-            }
+            pushStatementList(s, node->yulBlockStatementNode.firstStatement);
         } break;
         case ASTNodeType_YulVariableDeclaration: {
             ASTNodeYulVariableDeclaration *statement = &node->yulVariableDeclarationNode;
@@ -571,11 +689,13 @@ pushStatement(Serializer *s, ASTNode *node) {
         case ASTNodeType_YulVariableAssignment: {
             ASTNodeYulVariableAssignment *statement = &node->yulVariableAssignmentNode;
 
-            pushU32(s, statement->paths.count);
-            ASTNodeLink *it = statement->paths.head;
-            for(u32 i = 0; i < statement->paths.count; i++, it = it->next) {
-                pushYulExpression(s, &it->node);
+            u32 *count = reserveU32(s);
+            u32 pushed = 0;
+            for(ASTNode *path = statement->firstPath; path != 0x0; path = path->next) {
+                pushYulExpression(s, path);
+                pushed += 1;
             }
+            *count = pushed;
 
             pushU16(s, statement->value != 0x0);
             if(statement->value != 0x0) {
@@ -617,14 +737,16 @@ pushStatement(Serializer *s, ASTNode *node) {
             ASTNodeYulSwitchStatement *statement = &node->yulSwitchStatementNode;
 
             pushYulExpression(s, statement->expression);
-            pushU32(s, statement->cases.count);
 
-            ASTNodeLink *it = statement->cases.head;
-            for(u32 i = 0; i < statement->cases.count; i++, it = it->next) {
-                pushNodeHeader(s, &it->node);
-                pushStatement(s, it->node.yulCaseNode.block);
-                pushYulExpression(s, it->node.yulCaseNode.literal);
+            u32 *count = reserveU32(s);
+            u32 pushed = 0;
+            for(ASTNode *caseNode = statement->firstCase; caseNode != 0x0; caseNode = caseNode->next) {
+                pushNodeHeader(s, caseNode);
+                pushStatement(s, caseNode->yulCaseNode.block);
+                pushYulExpression(s, caseNode->yulCaseNode.literal);
+                pushed += 1;
             }
+            *count = pushed;
 
             pushU16(s, statement->defaultBlock != 0x0);
             if(statement->defaultBlock != 0x0) {
@@ -645,25 +767,44 @@ pushStatement(Serializer *s, ASTNode *node) {
 }
 
 static void
-pushParameters(Serializer *s, ASTNodeList *list) {
-    if(list == 0x0) {
-        pushU32(s, 0xffffffff);
+pushParameters(Serializer *s, ASTNode *first) {
+    if(isListMissing(first)) {
+        pushU32(s, WIRE_LIST_MISSING);
         return;
     }
 
-    pushU32(s, list->count);
-    if(list->count == -1) {
-        return;
+    u32 *count = reserveU32(s);
+    u32 pushed = 0;
+    for(ASTNode *parameter = first; parameter != 0x0; parameter = parameter->next) {
+        pushVariableDeclaration(s, parameter);
+        pushed += 1;
     }
+    *count = pushed;
+}
 
-    ASTNodeLink *it = list->head;
-    for(u32 i = 0; i < list->count; i++, it = it->next) {
-        ASTNodeVariableDeclaration *decl = &it->node.variableDeclarationNode;
-        pushNodeHeader(s, &it->node);
-        pushType(s, decl->type);
-        pushTokenStringById(s, decl->name);
-        pushU32(s, decl->dataLocation);
+static void
+pushTypeList(Serializer *s, ASTNode *first) {
+    u32 *count = reserveU32(s);
+    u32 pushed = 0;
+    for(ASTNode *type = first; type != 0x0; type = type->next) {
+        pushType(s, type);
+        pushed += 1;
     }
+    *count = pushed;
+}
+
+static void
+pushModifierInvocations(Serializer *s, ASTNode *first) {
+    u32 *count = reserveU32(s);
+    u32 pushed = 0;
+    for(ASTNode *modifier = first; modifier != 0x0; modifier = modifier->next) {
+        ASTNodeModifierInvocation *invocation = &modifier->modifierInvocationNode;
+        pushNodeHeader(s, modifier);
+        pushType(s, invocation->identifier);
+        pushCallArgumentList(s, invocation->firstArgumentExpression, &invocation->argumentsName);
+        pushed += 1;
+    }
+    *count = pushed;
 }
 
 static void
@@ -689,18 +830,19 @@ static void
 pushImportDirective(Serializer *s, ASTNode *node) {
     pushNodeHeader(s, node);
 
-    pushTokenStringById(s, node->pathTokenId);
-    pushTokenStringById(s, node->unitAliasTokenId);
+    ASTNodeImport *import = &node->importNode;
+    pushTokenStringById(s, import->pathTokenId);
+    pushTokenStringById(s, import->unitAliasTokenId);
 
-    pushU32(s, node->symbols.count);
-    for(u32 i = 0; i < node->symbols.count; i++) {
+    pushU32(s, import->symbols.count);
+    for(u32 i = 0; i < import->symbols.count; i++) {
         // PERF-NOTE(radomski): we could pull out pushing a token string just
         // by itself since we know that the token here is never going to be
         // invalid. But in pushTokenStringById we have to check for invalid
         // which is additional overhead.
 
-        TokenId symbol = listGetTokenId(&node->symbols, i);
-        TokenId alias = listGetTokenId(&node->symbolAliases, i);
+        TokenId symbol = listGetTokenId(&import->symbols, i);
+        TokenId alias = listGetTokenId(&import->symbolAliases, i);
         pushTokenStringById(s, symbol);
         pushTokenStringById(s, alias);
     }
@@ -711,22 +853,18 @@ pushUsing(Serializer *s, ASTNode *node) {
     pushNodeHeader(s, node);
     ASTNodeUsing *using = &node->usingNode;
 
-    ASTNodeLink *it = using->identifiers.head;
-    pushU32(s, using->identifiers.count);
-    for(u32 i = 0; i < using->identifiers.count; i++, it = it->next) {
-        pushType(s, &it->node);
-    }
+    pushTypeList(s, using->firstIdentifier);
 
     pushU32(s, using->operators.count);
     for(u32 i = 0; i < using->operators.count; i++) {
-        pushU16(s, listGetU16(&using->operators, i));
+        pushU16(s, (u16)wireOperator(listGetU16(&using->operators, i)));
     }
 
     pushU16(s, using->forType != 0x0);
     if(using->forType != 0x0) {
         pushType(s, using->forType);
     }
-    pushU16(s, using->global);
+    pushU16(s, wireFlag(using->global));
     pushU16(s, using->onLibrary);
 }
 
@@ -734,11 +872,12 @@ static void
 pushEnumDefinition(Serializer *s, ASTNode *node) {
     pushNodeHeader(s, node);
 
-    pushTokenStringById(s, node->nameTokenId);
-    pushU32(s, node->values.count);
+    ASTNodeEnum *enumNode = &node->enumNode;
+    pushTokenStringById(s, enumNode->nameTokenId);
+    pushU32(s, enumNode->values.count);
 
-    for(u32 i = 0; i < node->values.count; i++) {
-        TokenId value = listGetTokenId(&node->values, i);
+    for(u32 i = 0; i < enumNode->values.count; i++) {
+        TokenId value = listGetTokenId(&enumNode->values, i);
         pushTokenStringById(s, value);
     }
 }
@@ -748,7 +887,7 @@ pushStruct(Serializer *s, ASTNode *node) {
     pushNodeHeader(s, node);
 
     pushTokenStringById(s, node->structNode.nameTokenId);
-    pushParameters(s, &node->structNode.members);
+    pushParameters(s, node->structNode.firstMember);
 }
 
 static void
@@ -757,7 +896,7 @@ pushError(Serializer *s, ASTNode *node) {
 
     ASTNodeError *error = &node->errorNode;
     pushTokenStringById(s, error->identifier);
-    pushParameters(s, &error->parameters);
+    pushParameters(s, error->firstParameter);
 }
 
 static void
@@ -767,7 +906,7 @@ pushEvent(Serializer *s, ASTNode *node) {
     ASTNodeEvent *event = &node->eventNode;
     pushTokenStringById(s, event->identifier);
     pushU32(s, event->anonymous);
-    pushParameters(s, &event->parameters);
+    pushParameters(s, event->firstParameter);
 }
 
 static void
@@ -797,16 +936,12 @@ pushStateVariableDeclaration(Serializer *s, ASTNode *node) {
 
     pushTokenStringById(s, decl->identifier);
     pushType(s, decl->type);
-    pushU16(s, decl->visibility);
-    pushU16(s, decl->mutability);
-    pushU16(s, decl->override);
+    pushU16(s, wireVariableVisibility(s, decl->visibility));
+    pushU16(s, wireVariableMutability(s, decl->mutability));
+    pushU16(s, wireFlag(decl->override));
 
-    if(decl->override != 0) {
-        pushU32(s, decl->overrides.count);
-        ASTNodeLink *override = decl->overrides.head;
-        for(u32 i = 0; i < decl->overrides.count; i++, override = override->next) {
-            pushType(s, &override->node);
-        }
+    if(decl->override != INVALID_TOKEN_ID) {
+        pushTypeList(s, decl->firstOverride);
     }
 
     pushU32(s, decl->expression != 0x0);
@@ -822,33 +957,24 @@ pushFunctionDefinition(Serializer *s, ASTNode *node) {
     ASTNodeFunctionDefinition *function = &node->functionDefinitionNode;
     pushTokenStringById(s, function->name);
 
-    pushParameters(s, &function->parameters);
-    pushU16(s, function->visibility);
-    pushU16(s, function->stateMutability);
-    pushU16(s, function->virtual);
-    pushU16(s, function->override);
+    pushParameters(s, function->firstParameter);
+    pushU16(s, wireFunctionVisibility(s, function->visibility));
+    pushU16(s, wireStateMutability(s, function->stateMutability));
+    pushU16(s, wireFlag(function->virtual));
+    pushU16(s, wireFlag(function->override));
 
-    if(function->override != 0) {
-        pushU32(s, function->overrides->count);
-        ASTNodeLink *override = function->overrides->head;
-        for(u32 i = 0; i < function->overrides->count; i++, override = override->next) {
-            pushType(s, &override->node);
-        }
+    if(function->override != INVALID_TOKEN_ID) {
+        pushTypeList(s, function->firstOverride);
     }
 
-    pushParameters(s, function->returnParameters);
-    if(function->modifiers == 0) {
-        pushU32(s, 0);
+    // The parser gives an omitted `returns` and an empty `returns ()` the same
+    // empty list; both go out as missing, which is what an omitted one means.
+    if(function->firstReturnParameter == 0x0) {
+        pushU32(s, WIRE_LIST_MISSING);
     } else {
-        pushU32(s, function->modifiers->count);
-        ASTNodeLink *it = function->modifiers->head;
-        for(u32 i = 0; i < function->modifiers->count; i++, it = it->next) {
-            ASTNodeModifierInvocation *invocation = &it->node.modifierInvocationNode;
-            pushNodeHeader(s, &it->node);
-            pushType(s, invocation->identifier);
-            pushCallArgumentList(s, &invocation->argumentsExpression, &invocation->argumentsName);
-        }
+        pushParameters(s, function->firstReturnParameter);
     }
+    pushModifierInvocations(s, function->firstModifier);
 
     pushU32(s, function->body != 0x0);
 
@@ -864,16 +990,12 @@ pushModifierDefinition(Serializer *s, ASTNode *node) {
     ASTNodeFunctionDefinition *function = &node->functionDefinitionNode;
     pushTokenStringById(s, function->name);
 
-    pushParameters(s, &function->parameters);
-    pushU16(s, function->virtual);
-    pushU16(s, function->override);
+    pushParameters(s, function->firstParameter);
+    pushU16(s, wireFlag(function->virtual));
+    pushU16(s, wireFlag(function->override));
 
-    if(function->override != 0) {
-        pushU32(s, function->overrides->count);
-        ASTNodeLink *override = function->overrides->head;
-        for(u32 i = 0; i < function->overrides->count; i++, override = override->next) {
-            pushType(s, &override->node);
-        }
+    if(function->override != INVALID_TOKEN_ID) {
+        pushTypeList(s, function->firstOverride);
     }
 
     pushU32(s, function->body != 0x0);
@@ -888,7 +1010,14 @@ pushInheritanceSpecifier(Serializer *s, ASTNode *node) {
 
     ASTNodeInheritanceSpecifier *inheritance = &node->inheritanceSpecifierNode;
     pushType(s, inheritance->identifier);
-    pushCallArgumentList(s, &inheritance->argumentsExpression, &inheritance->argumentsName);
+
+    // The deserializers expect a base without parentheses to carry an empty
+    // argument list rather than a missing one.
+    ASTNode *firstArgument = inheritance->firstArgumentExpression;
+    if(isListMissing(firstArgument)) {
+        firstArgument = 0x0;
+    }
+    pushCallArgumentList(s, firstArgument, &inheritance->argumentsName);
 }
 
 static void
@@ -898,22 +1027,26 @@ pushContractDefinition(Serializer *s, ASTNode *node) {
     ASTNodeContractDefinition *contract = &node->contractDefinitionNode;
     pushTokenStringById(s, contract->name);
 
-    pushU32(s, contract->baseContracts.count);
-    ASTNodeLink *baseContract = contract->baseContracts.head;
-    for(u32 i = 0; i < contract->baseContracts.count; i++, baseContract = baseContract->next) {
-        pushInheritanceSpecifier(s, &baseContract->node);
+    u32 *baseContractCount = reserveU32(s);
+    u32 baseContractsPushed = 0;
+    for(ASTNode *baseContract = contract->firstBaseContract; baseContract != 0x0; baseContract = baseContract->next) {
+        pushInheritanceSpecifier(s, baseContract);
+        baseContractsPushed += 1;
     }
+    *baseContractCount = baseContractsPushed;
 
     pushU32(s, contract->layoutExpression != 0x0);
     if(contract->layoutExpression != 0x0) {
         pushExpression(s, contract->layoutExpression);
     }
 
-    pushU32(s, contract->elements.count);
-    ASTNodeLink *element = contract->elements.head;
-    for(u32 i = 0; i < contract->elements.count; i++, element = element->next) {
-        pushASTNode(s, &element->node);
+    u32 *elementCount = reserveU32(s);
+    u32 elementsPushed = 0;
+    for(ASTNode *element = contract->firstElement; element != 0x0; element = element->next) {
+        pushASTNode(s, element);
+        elementsPushed += 1;
     }
+    *elementCount = elementsPushed;
 }
 
 static void
@@ -922,18 +1055,11 @@ pushConstructorDefinition(Serializer *s, ASTNode *node) {
 
     ASTNodeConstructorDefinition *constructor = &node->constructorDefinitionNode;
 
-    pushParameters(s, &constructor->parameters);
-    pushU16(s, constructor->visibility);
-    pushU16(s, constructor->stateMutability);
+    pushParameters(s, constructor->firstParameter);
+    pushU16(s, wireFunctionVisibility(s, constructor->visibility));
+    pushU16(s, wireStateMutability(s, constructor->stateMutability));
 
-    pushU32(s, constructor->modifiers.count);
-    ASTNodeLink *it = constructor->modifiers.head;
-    for(u32 i = 0; i < constructor->modifiers.count; i++, it = it->next) {
-        ASTNodeModifierInvocation *invocation = &it->node.modifierInvocationNode;
-        pushNodeHeader(s, &it->node);
-        pushType(s, invocation->identifier);
-        pushCallArgumentList(s, &invocation->argumentsExpression, &invocation->argumentsName);
-    }
+    pushModifierInvocations(s, constructor->firstModifier);
 
     pushStatement(s, constructor->body);
 }
@@ -997,12 +1123,14 @@ pushASTNode(Serializer *s, ASTNode *node) {
 static void
 pushSourceUnit(Serializer *s, ASTNode *node) {
     pushNodeHeader(s, node);
-    pushU32(s, node->children.count);
 
-    ASTNodeLink *child = node->children.head;
-    for(u32 i = 0; i < node->children.count; i++, child = child->next) {
-        pushASTNode(s, &child->node);
+    u32 *count = reserveU32(s);
+    u32 pushed = 0;
+    for(ASTNode *child = node->sourceUnitNode.firstChild; child != 0x0; child = child->next) {
+        pushASTNode(s, child);
+        pushed += 1;
     }
+    *count = pushed;
 }
 
 static String

@@ -1,7 +1,10 @@
+#include "src/engine/baseTypeTable.h"
+
 typedef enum ASTNodeType_Enum {
     ASTNodeType_None,
     ASTNodeType_SourceUnit,
-    ASTNodeType_Import, ASTNodeType_EnumDefinition,
+    ASTNodeType_Import,
+    ASTNodeType_EnumDefinition,
     ASTNodeType_Struct,
     ASTNodeType_BaseType,
     ASTNodeType_FunctionType,
@@ -86,17 +89,13 @@ typedef enum ASTNodeType_Enum {
 typedef u32 ASTNodeType;
 
 typedef struct ASTNode ASTNode;
-typedef struct ASTNodeLink ASTNodeLink;
 
-typedef struct ASTNodeList {
-    ASTNodeLink *head;
-    ASTNodeLink *last;
-    u32 count;
-} ASTNodeList;
+// NOTE(radomski): Represents not only empty but missing entirely
+#define MISSING_ELEMENT ((void *)((u64)0xCAFEBABECAFEBABE))
 
 typedef struct ASTNodeStruct {
     TokenId nameTokenId;
-    ASTNodeList members;
+    ASTNode *firstMember;
 } ASTNodeStruct;
 
 typedef struct ASTNodeBaseType {
@@ -116,10 +115,10 @@ typedef struct ASTNodeMapping {
 } ASTNodeMapping;
 
 typedef struct ASTNodeFunctionType {
-    ASTNodeList parameters;
-    u16 visibility;
-    u16 stateMutability;
-    ASTNodeList returnParameters;
+    ASTNode *firstParameter;
+    TokenId visibility;
+    TokenId stateMutability;
+    ASTNode *firstReturnParameter;
 } ASTNodeFunctionType;
 
 typedef struct ASTNodeArrayType {
@@ -129,12 +128,12 @@ typedef struct ASTNodeArrayType {
 
 typedef struct ASTNodeError {
     TokenId identifier;
-    ASTNodeList parameters;
+    ASTNode *firstParameter;
 } ASTNodeError;
 
 typedef struct ASTNodeEvent {
     TokenId identifier;
-    ASTNodeList parameters;
+    ASTNode *firstParameter;
     u32 anonymous;
 } ASTNodeEvent;
 
@@ -144,13 +143,13 @@ typedef struct ASTNodeTypedef {
 } ASTNodeTypedef;
 
 typedef struct ASTNodeConstVariable {
-    TokenId identifier;
     ASTNode *type;
     ASTNode *expression;
-    u8 visibility;
-    u8 mutability;
-    u8 override;
-    ASTNodeList overrides;
+    TokenId identifier;
+    TokenId visibility;
+    TokenId mutability;
+    TokenId override;
+    ASTNode *firstOverride;
 } ASTNodeConstVariable;
 
 typedef struct ASTNodeNumberLitExpression {
@@ -173,7 +172,7 @@ typedef struct ASTNodeBinaryExpression {
 } ASTNodeBinaryExpression;
 
 typedef struct ASTNodeTupleExpression {
-    ASTNodeList elements;
+    ASTNode *firstElement;
 } ASTNodeTupleExpression;
 
 typedef struct ASTNodeUnaryExpression {
@@ -187,7 +186,7 @@ typedef struct ASTNodeNewExpression {
 
 typedef struct ASTNodeFunctionCallExpression {
     ASTNode *expression;
-    ASTNodeList argumentsExpression;
+    ASTNode *firstArgumentExpression;
     TokenIdList argumentsName;
 } ASTNodeFunctionCallExpression;
 
@@ -214,20 +213,20 @@ typedef struct ASTNodeTerneryExpression {
 } ASTNodeTerneryExpression;
 
 typedef struct ASTNodeFunctionDefinition {
-    TokenId name;                  // 4 bytes
-    ASTNodeList parameters;        // 12 bytes
-    u8 visibility;                 // 1 byte
-    u8 stateMutability;            // 1 byte
-    u8 virtual;                    // 1 byte
-    u8 override;                   // 1 byte
-    ASTNodeList *overrides;        // 4 bytes
-    ASTNodeList *modifiers;        // 4 bytes
-    ASTNodeList *returnParameters; // 4 bytes
-    ASTNode *body;                 // 4 bytes
+    TokenId name;
+    ASTNode *firstParameter;
+    TokenId visibility;
+    TokenId stateMutability;
+    TokenId virtual;
+    TokenId override;
+    ASTNode *firstReturnParameter;
+    ASTNode *body;
+    ASTNode *firstOverride;
+    ASTNode *firstModifier;
 } ASTNodeFunctionDefinition;
 
 typedef struct ASTNodeBlockStatement {
-    ASTNodeList statements;
+    ASTNode *firstStatement;
 } ASTNodeBlockStatement;
 
 typedef struct ASTNodeReturnStatement {
@@ -243,7 +242,7 @@ typedef struct ASTNodeIfStatement {
 typedef struct ASTNodeVariableDeclaration {
     ASTNode *type;
     u32 name;
-    u32 dataLocation;
+    TokenId dataLocation;
 } ASTNodeVariableDeclaration;
 
 typedef struct ASTNodeVariableDeclarationStatement {
@@ -252,7 +251,7 @@ typedef struct ASTNodeVariableDeclarationStatement {
 } ASTNodeVariableDeclarationStatement;
 
 typedef struct ASTNodeVariableDeclarationTupleStatement {
-    ASTNodeList declarations;
+    ASTNode *firstDeclaration;
     ASTNode *initialValue;
 } ASTNodeVariableDeclarationTupleStatement;
 
@@ -264,22 +263,17 @@ typedef struct ASTNodeWhileStatement {
 typedef struct ASTNodeInheritanceSpecifier {
     ASTNode *identifier;
     TokenIdList argumentsName;
-    ASTNodeList argumentsExpression;
+    ASTNode *firstArgumentExpression;
 } ASTNodeInheritanceSpecifier;
 
 typedef ASTNodeInheritanceSpecifier ASTNodeModifierInvocation;
 
 typedef struct ASTNodeContractDefinition {
     TokenId name;
-    ASTNodeList elements;
-    ASTNodeList baseContracts;
+    ASTNode *firstElement;
+    ASTNode *firstBaseContract;
     ASTNode *layoutExpression;
 } ASTNodeContractDefinition;
-
-typedef struct ASTNodeLibraryDefinition {
-    TokenId name;
-    ASTNodeList elements;
-} ASTNodeLibraryDefinition;
 
 typedef struct ASTNodeForStatement {
     ASTNode *variableStatement;
@@ -294,8 +288,6 @@ typedef struct ASTNodeUncheckedBlockStatement {
 
 typedef struct ASTNodeRevertStatement {
     ASTNode *expression;
-    ASTNodeList argumentExpressions;
-    ASTNodeList argumentNames;
 } ASTNodeRevertStatement;
 
 typedef struct ASTNodeEmitStatement {
@@ -303,20 +295,20 @@ typedef struct ASTNodeEmitStatement {
 } ASTNodeEmitStatement;
 
 typedef struct ASTNodeConstructorDefinition {
-    ASTNodeList parameters;
-    u8 visibility;
-    u8 stateMutability;
-    u8 virtual;
-    ASTNodeList modifiers;
+    ASTNode *firstParameter;
+    TokenId visibility;
+    TokenId stateMutability;
+    TokenId virtual;
+    ASTNode *firstModifier;
     ASTNode *body;
 } ASTNodeConstructorDefinition;
 
 typedef struct ASTNodeNamedParametersExpression {
     ASTNode *expression;
-    u32 listStartToken;
-    u32 listEndToken;
+    u32 listStartToken; // NOTE(radomski): unused
+    u32 listEndToken; // NOTE(radomski): unused
     TokenIdList names;
-    ASTNodeList expressions;
+    ASTNode *firstExpression;
 } ASTNodeNamedParametersExpression;
 
 typedef struct ASTNodeNameValue {
@@ -330,27 +322,27 @@ typedef struct ASTNodePragma {
 } ASTNodePragma;
 
 typedef struct ASTNodeUsing {
-    ASTNodeList identifiers;
+    ASTNode *firstIdentifier;
     U16List operators;
     ASTNode *forType;
-    u8 global;
+    TokenId global;
     u8 onLibrary;
 } ASTNodeUsing;
 
 typedef struct ASTNodeInlineArrayExpression {
-    ASTNodeList expressions;
+    ASTNode *firstExpression;
 } ASTNodeInlineArrayExpression;
 
 typedef struct ASTNodeTryStatement {
     ASTNode *expression;
-    ASTNodeList returnParameters;
+    ASTNode *firstReturnParameter;
     ASTNode *body;
-    ASTNodeList catches;
+    ASTNode *firstCatch;
 } ASTNodeTryStatement;
 
 typedef struct ASTNodeCatchStatement {
     TokenId identifier;
-    ASTNodeList parameters;
+    ASTNode *firstParameter;
     ASTNode *body;
 } ASTNodeCatchStatement;
 
@@ -366,7 +358,7 @@ typedef struct ASTNodeYulVariableDeclaration {
 } ASTNodeYulVariableDeclaration;
 
 typedef struct ASTNodeYulVariableAssignment {
-    ASTNodeList paths;
+    ASTNode *firstPath;
     ASTNode *value;
 } ASTNodeYulVariableAssignment;
 
@@ -381,7 +373,7 @@ typedef struct ASTNodeYulIdentifierPathExpression {
 
 typedef struct ASTNodeYulFunctionCallExpression {
     TokenId identifier;
-    ASTNodeList arguments;
+    ASTNode *firstArgument;
 } ASTNodeYulFunctionCallExpression;
 
 typedef struct ASTNodeYulIfStatement {
@@ -410,9 +402,25 @@ typedef struct ASTNodeYulCase {
 
 typedef struct ASTNodeYulSwitchStatement {
     ASTNode *expression;
-    ASTNodeList cases;
     ASTNode *defaultBlock;
+    ASTNode *firstCase;
 } ASTNodeYulSwitchStatement;
+
+typedef struct ASTNodeSourceUnit {
+    ASTNode *firstChild;
+} ASTNodeSourceUnit;
+
+typedef struct ASTNodeImport {
+    TokenId pathTokenId;
+    TokenId unitAliasTokenId;
+    TokenIdList symbols;
+    TokenIdList symbolAliases;
+} ASTNodeImport;
+
+typedef struct ASTNodeEnum {
+    TokenId nameTokenId;
+    TokenIdList values;
+} ASTNodeEnum;
 
 typedef struct ASTNode {
     ASTNodeType type;
@@ -420,21 +428,13 @@ typedef struct ASTNode {
     u32 startToken;
     u32 endToken;
 
+    ASTNode *next;
+
     union {
-        struct { // ASTNodeType_SourceUnit
-            ASTNodeList children;
-        };
-        struct { // ASTNodeType_Import
-            TokenId pathTokenId;
-            TokenId unitAliasTokenId;
-            TokenIdList symbols;
-            TokenIdList symbolAliases;
-        };
+        ASTNodeSourceUnit sourceUnitNode;
+        ASTNodeImport importNode;
         ASTNodePragma pragmaNode;
-        struct { // ASTNodeType_EnumDefinition
-            TokenId nameTokenId;
-            TokenIdList values;
-        };
+        ASTNodeEnum enumNode;
         ASTNodeStruct structNode;
         ASTNodeBaseType baseTypeNode;
         ASTNodeIdentifierPath identifierPathNode;
@@ -475,7 +475,6 @@ typedef struct ASTNode {
         ASTNodeInheritanceSpecifier inheritanceSpecifierNode;
         ASTNodeModifierInvocation modifierInvocationNode;
         ASTNodeContractDefinition contractDefinitionNode;
-        ASTNodeLibraryDefinition libraryDefinitionNode;
         ASTNodeRevertStatement revertStatementNode;
         ASTNodeForStatement forStatementNode;
         ASTNodeEmitStatement emitStatementNode;
@@ -504,17 +503,13 @@ typedef struct ASTNode {
     };
 } ASTNode;
 
-typedef struct ASTNodeLink {
-    ASTNode node;
-    struct ASTNodeLink *next;
-} ASTNodeLink;
-
-#include "./src/engine/serializer.c"
-
 typedef struct Parser {
     TokenizeResult tokens;
     u32 tokenCount;
     u32 current;
+    ASTNode *nodes;
+    u32 nodeCount;
+    u32 nodeCapacity;
 
     Arena *arena;
 } Parser;
@@ -526,8 +521,21 @@ createParser(TokenizeResult tokens, Arena *arena) {
         .tokenCount = tokens.count,
         .current = 0,
         .arena = arena,
+        .nodeCount = 0,
+        .nodeCapacity = tokens.count, // NOTE(radomski): Should be tokens.count / 1.5 with growable container
     };
+
+    parser.nodes = arrayPush(arena, ASTNode, parser.nodeCapacity);
+
     return parser;
+}
+
+static ASTNode *
+allocateNode(Parser *parser) {
+    assert(parser->nodeCount < parser->nodeCapacity);
+    ASTNode *result = &parser->nodes[parser->nodeCount++];
+    result->next = 0x0;
+    return result;
 }
 
 #define reportError(parser, userErrorFormat, ...) _reportError(parser, __FILE__, __LINE__, userErrorFormat, ##__VA_ARGS__)
@@ -535,7 +543,6 @@ createParser(TokenizeResult tokens, Arena *arena) {
 
 static void
 reportErrorVarArgs(Parser *parser, const char *file, u32 line, const char *userErrorFormat, va_list args) {
-#ifdef WASM
     va_list copiedArgs;
     va_copy(copiedArgs, args);
     String userError = stringPushfv(parser->arena, userErrorFormat, copiedArgs);
@@ -544,11 +551,13 @@ reportErrorVarArgs(Parser *parser, const char *file, u32 line, const char *userE
     u32 byteOffset = parser->tokens.tokenStrings[parser->current].data - parser->tokens.tokenStrings[0].data;
     String error = stringPushf(parser->arena, "ERROR [%s:%d] - [%d]: %S", file, line, byteOffset, userError);
 
+#ifdef WASM
     memoryUsed = arenaTakenBytes(parser->arena);
     bumpPointerArenaTop = (unsigned int)structPush(parser->arena, int);
     javascriptThrowErrorStringPtr(&error);
     unreachable();
 #else
+    printf("%.*s\n", (u32)error.size, error.data);
     assert(false);
 #endif
 }
@@ -606,21 +615,14 @@ advanceToken(Parser *parser) {
 
 static bool
 acceptToken(Parser *parser, TokenType type) {
-    if(peekTokenType(parser) == type) {
-        advanceToken(parser);
-        return true;
-    }
-
-    return false;
+    bool result = peekTokenType(parser) == type;
+    parser->current += result ? 1 : 0;
+    return result;
 }
 
 static bool
 nextTokenIs(Parser *parser, TokenType type) {
-    if(peekTokenType(parser) == type) {
-        return true;
-    }
-
-    return false;
+    return peekTokenType(parser) == type;
 }
 
 static void
@@ -645,23 +647,13 @@ setCurrentParserPosition(Parser *parser, u32 newPosition) {
 
 static bool parseExpression(Parser *parser, ASTNode *node);
 
-static bool
-acceptYulToken(YulLexer *lexer, YulTokenType type) {
-    if(peekYulToken(lexer).type == type) {
-        advanceYulToken(lexer);
-        return true;
-    }
-
-    return false;
-}
-
 #define expectYulToken(parser, lexer, type) _expectYulToken(parser, lexer, type, __FILE__, __LINE__)
 
 static void
 _expectYulToken(Parser *parser, YulLexer *lexer, YulTokenType type, const char *file, u32 line) {
     bool success = acceptYulToken(lexer, type);
     if(!success) {
-        _reportError(parser, file, line, "Unexpected token => encountered (%d) but wanted (%d)", peekYulToken(lexer).type, type);
+        _reportError(parser, file, line, "Unexpected token => encountered (%d) but wanted (%d)", peekYulToken(lexer), type);
     }
 }
 
@@ -669,7 +661,6 @@ static TokenId
 parseIdentifier(Parser *parser) {
     TokenType tokenType = peekTokenType(parser);
 
-    // TODO(radomski): We might consider adding Transient here
     u32 isIdent =
         tokenType == TokenType_Symbol |
         tokenType == TokenType_From |
@@ -678,14 +669,13 @@ parseIdentifier(Parser *parser) {
         tokenType == TokenType_Error |
         tokenType == TokenType_Global |
         tokenType == TokenType_Payable |
-        tokenType == TokenType_Szabo |
         tokenType == TokenType_At |
         tokenType == TokenType_Layout |
+        tokenType == TokenType_Szabo |
         tokenType == TokenType_Finney;
 
     if(isIdent) {
-        acceptToken(parser, tokenType);
-        return peekLastTokenId(parser);
+        return parser->current++;
     } else {
         return INVALID_TOKEN_ID;
     }
@@ -711,39 +701,10 @@ parseSubdenomination(Parser *parser) {
         tokenType == TokenType_Szabo;
 
     if(isSubdenomination) {
-        acceptToken(parser, tokenType);
-        return peekLastTokenId(parser);
+        return parser->current++;
     } else {
         return INVALID_TOKEN_ID;
     }
-}
-
-static bool
-isSizedType(String string, String prefix, u32 min, u32 max, u32 order) {
-    if(stringStartsWith(string, prefix)) {
-        String suffix = {
-            .data = string.data + prefix.size,
-            .size = string.size - prefix.size
-        };
-
-        if(!stringIsInteger(suffix)) {
-            return false;
-        }
-
-        u32 size = stringToInteger(suffix);
-
-        if(size % order != 0) {
-            return false;
-        }
-
-        if(size < min || size > max) {
-            return false;
-        }
-
-        return true;
-    }
-
-    return false;
 }
 
 static bool
@@ -768,97 +729,106 @@ isFixedPointNumberType(String string, String fixedPointPrefix) {
 
         u32 M = stringToInteger(MString);
         u32 N = stringToInteger(NString);
+        bool isMValid = (M >= 8 && M <= 256 && (M % 8) == 0);
+        bool isNValid = (N <= 80);
 
-        if(M < 8 || M > 256 || (M % 8) != 0) {
-            return false;
-        }
-
-        if(N > 80) {
-            return false;
-        }
-
-        return true;
+        return isMValid && isNValid;
     }
 
     return false;
 }
 
+static u32
+baseTypePreHash(String s) {
+    u32 v = *(u32*)(s.data + s.size - 4);
+    return (v >> 8) | ((u32)(u8)s.data[0] << 24);
+}
+
 static bool
 isBaseTypeName(String string) {
-    static String elementaryTypeNames[] = {
-        LIT_TO_STR("address"),
-        LIT_TO_STR("bool"),
-        LIT_TO_STR("string"),
-        LIT_TO_STR("byte"),
-        LIT_TO_STR("bytes"),
-        LIT_TO_STR("int"),
-        LIT_TO_STR("var"),
-        LIT_TO_STR("uint"),
-        LIT_TO_STR("fixed"),
-        LIT_TO_STR("ufixed"),
-    };
+    const u8 *actual = string.data;
+    u32 size = (u32)string.size;
 
-    if(isSizedType(string, LIT_TO_STR("int"), 8, 256, 8) ||
-       isSizedType(string, LIT_TO_STR("uint"), 8, 256, 8) ||
-       isSizedType(string, LIT_TO_STR("bytes"), 1, 32, 1)) {
-        return true;
-    }
+    u32 preHash = baseTypePreHash(string);
+    u32 index = (preHash * baseTypeHashC) >> baseTypeHashS;
 
-    for(u32 i = 0; i < ARRAY_LENGTH(elementaryTypeNames); i++) {
-        if(stringMatch(string, elementaryTypeNames[i])) {
-            return true;
+    if(baseTypePreHashes[index] != preHash) { return false; }
+    if(baseTypeLens[index] != size)         { return false; }
+
+    const u8 *expected = (const u8 *)baseTypeTexts[index];
+    u64 diff = *(u64 *)actual ^ *(u64 *)expected;
+    diff <<= (8 - size) << 3;
+
+    if(diff == 0) { return true; }
+
+    if(string.size >= 7 && string.size <= 12) {
+        switch(string.data[0]) {
+            case 'u': {
+                return isFixedPointNumberType(string, LIT_TO_STR("ufixed"));
+            }
+            case 'f': {
+                return isFixedPointNumberType(string, LIT_TO_STR("fixed"));
+            }
         }
     }
 
-    bool isFixed = isFixedPointNumberType(string, LIT_TO_STR("fixed"));
-    bool isUFixed = isFixedPointNumberType(string, LIT_TO_STR("ufixed"));
-
-    return isFixed || isUFixed;
+    return false;
 }
 
 static bool parseType(Parser *parser, ASTNode *node);
 
 static bool
-parseVariableDeclarationIntoList(Parser *parser, ASTNodeList *list) {
-    ASTNodeLink *parameter = structPush(parser->arena, ASTNodeLink);
-    ASTNode *node = &parameter->node;
+parseVariableDeclarationIntoList(Parser *parser, ASTNode **first, ASTNode **last) {
+    ASTNode *node = allocateNode(parser);
     node->type = ASTNodeType_VariableDeclaration;
     node->startToken = parser->current;
     ASTNodeVariableDeclaration *variableDeclaration = &node->variableDeclarationNode;
 
-    variableDeclaration->type = structPush(parser->arena, ASTNode);
+    variableDeclaration->type = allocateNode(parser);
     bool isSuccess = parseType(parser, variableDeclaration->type);
     if(!isSuccess) {
         return false;
     }
 
-    variableDeclaration->dataLocation = 0;
-    if(acceptToken(parser, TokenType_Memory)) {
-        variableDeclaration->dataLocation = 1;
-    } else if(acceptToken(parser, TokenType_Storage)) {
-        variableDeclaration->dataLocation = 2;
-    } else if(acceptToken(parser, TokenType_Calldata)) {
-        variableDeclaration->dataLocation = 3;
-    } else if(acceptToken(parser, TokenType_Indexed)) {
-        variableDeclaration->dataLocation = 4;
+    variableDeclaration->dataLocation = INVALID_TOKEN_ID;
+    switch(peekTokenType(parser)) {
+        case TokenType_Memory:
+        case TokenType_Storage:
+        case TokenType_Calldata:
+        case TokenType_Indexed: {
+            variableDeclaration->dataLocation = parser->current++;
+        } break;
     }
 
     variableDeclaration->name = parseIdentifier(parser);
     node->endToken = parser->current - 1;
 
-    SLL_QUEUE_PUSH(list->head, list->last, parameter);
-    list->count += 1;
+    SLL_QUEUE_PUSH(*first, *last, node);
 
     return true;
 }
 
 static void
-parseFunctionParameters(Parser *parser, ASTNodeList *list) {
-    parseVariableDeclarationIntoList(parser, list);
+parseFunctionParameters(Parser *parser, ASTNode **first, ASTNode **last) {
+    parseVariableDeclarationIntoList(parser, first, last);
     while(acceptToken(parser, TokenType_Comma)) {
-        assertError(parseVariableDeclarationIntoList(parser, list),
+        assertError(parseVariableDeclarationIntoList(parser, first, last),
                     parser, "Expected variable declaration after comma");
     }
+}
+
+static void
+parseIdentifierPath(Parser *parser, ASTNode *node) {
+    node->startToken = parser->current;
+    node->type = ASTNodeType_IdentifierPath;
+    node->identifierPathNode.identifiers = (TokenIdList){0};
+    do {
+        TokenId nextIdentifier = parseIdentifier(parser);
+        assertError(nextIdentifier != INVALID_TOKEN_ID, parser,
+                    "Expected identifier after dot, received (%S)", tokenTypeToString(peekTokenType(parser)));
+        listPushTokenId(&node->identifierPathNode.identifiers, nextIdentifier, parser->arena);
+    } while(acceptToken(parser, TokenType_Dot));
+    node->endToken = parser->current - 1;
 }
 
 static bool
@@ -866,87 +836,9 @@ parseType(Parser *parser, ASTNode *node) {
     TokenId identifier = INVALID_TOKEN_ID;
 
     u32 startToken = parser->current;
-    node->startToken = startToken;
-    if(acceptToken(parser, TokenType_Mapping)) {
-        node->type = ASTNodeType_MappingType;
-        ASTNodeMapping *mapping = &node->mappingNode;
-
-        expectToken(parser, TokenType_LParen);
-        mapping->keyType = structPush(parser->arena, ASTNode);
-        parseType(parser, mapping->keyType);
-        assertError(mapping->keyType->type == ASTNodeType_BaseType ||
-                    mapping->keyType->type == ASTNodeType_IdentifierPath,
-                    parser, "Mapping key type must be a base type or an identifier path");
-        mapping->keyIdentifier = parseIdentifier(parser);
-
-        expectToken(parser, TokenType_Equal);
-        expectToken(parser, TokenType_RTick);
-
-        mapping->valueType = structPush(parser->arena, ASTNode);
-        parseType(parser, mapping->valueType);
-        mapping->valueIdentifier = parseIdentifier(parser);
-        expectToken(parser, TokenType_RParen);
-    } else if(acceptToken(parser, TokenType_Function)) {
-        node->type = ASTNodeType_FunctionType;
-        ASTNodeFunctionType *function = &node->functionTypeNode;
-        if(!acceptToken(parser, TokenType_LParen)) {
-            return false;
-        }
-
-        if(!acceptToken(parser, TokenType_RParen)) {
-            parseFunctionParameters(parser, &function->parameters);
-            expectToken(parser, TokenType_RParen);
-        }
-
-        function->stateMutability = 0;
-        function->visibility = 0;
-        for(;;) {
-            if(acceptToken(parser, TokenType_Internal)) {
-                if(function->visibility != 0) {
-                    parser->current -= 1;
-                    break;
-                }
-                function->visibility = 1;
-            } else if(acceptToken(parser, TokenType_External)) {
-                if(function->visibility != 0) {
-                    parser->current -= 1;
-                    break;
-                }
-                function->visibility = 2;
-            } else if(acceptToken(parser, TokenType_Private)) {
-                if(function->visibility != 0) {
-                    parser->current -= 1;
-                    break;
-                }
-                function->visibility = 3;
-            } else if(acceptToken(parser, TokenType_Public)) {
-                if(function->visibility != 0) {
-                    parser->current -= 1;
-                    break;
-                }
-                function->visibility = 4;
-            } else if(acceptToken(parser, TokenType_Pure)) {
-                function->stateMutability = 1;
-            } else if(acceptToken(parser, TokenType_View)) {
-                function->stateMutability = 2;
-            } else if(acceptToken(parser, TokenType_Payable)) {
-                function->stateMutability = 3;
-            } else {
-                break;
-            }
-        }
-
-        if(acceptToken(parser, TokenType_Returns)) {
-            expectToken(parser, TokenType_LParen);
-
-            if(!acceptToken(parser, TokenType_RParen)) {
-                parseFunctionParameters(parser, &function->returnParameters);
-                assertError(function->returnParameters.count > 0, parser, "Expected return parameters");
-                expectToken(parser, TokenType_RParen);
-            }
-        }
-    } else if((identifier = parseIdentifier(parser)) != INVALID_TOKEN_ID) {
+    if((identifier = parseIdentifier(parser)) != INVALID_TOKEN_ID) {
         if(isBaseTypeName(getTokenString(parser->tokens, identifier))) {
+            node->startToken = startToken;
             node->type = ASTNodeType_BaseType;
             node->baseTypeNode.typeName = identifier;
 
@@ -959,13 +851,91 @@ parseType(Parser *parser, ASTNode *node) {
                 node->baseTypeNode.payable = 1;
             }
         } else {
-            node->type = ASTNodeType_IdentifierPath;
-            listPushTokenId(&node->identifierPathNode.identifiers, identifier, parser->arena);
-            while(acceptToken(parser, TokenType_Dot)) {
-                TokenId nextIdentifier = parseIdentifier(parser);
-                assertError(nextIdentifier != INVALID_TOKEN_ID, parser,
-                            "Expected identifier after dot, received (%S)", tokenTypeToString(peekTokenType(parser)));
-                listPushTokenId(&node->identifierPathNode.identifiers, nextIdentifier, parser->arena);
+            parser->current -= 1;
+            parseIdentifierPath(parser, node);
+        }
+    } else if(acceptToken(parser, TokenType_Mapping)) {
+        node->startToken = startToken;
+        node->type = ASTNodeType_MappingType;
+        ASTNodeMapping *mapping = &node->mappingNode;
+
+        expectToken(parser, TokenType_LParen);
+        mapping->keyType = allocateNode(parser);
+        parseType(parser, mapping->keyType);
+        assertError(mapping->keyType->type == ASTNodeType_BaseType ||
+                    mapping->keyType->type == ASTNodeType_IdentifierPath,
+                    parser, "Mapping key type must be a base type or an identifier path");
+        mapping->keyIdentifier = parseIdentifier(parser);
+
+        expectToken(parser, TokenType_Equal);
+        expectToken(parser, TokenType_RTick);
+
+        mapping->valueType = allocateNode(parser);
+        parseType(parser, mapping->valueType);
+        mapping->valueIdentifier = parseIdentifier(parser);
+        expectToken(parser, TokenType_RParen);
+    } else if(acceptToken(parser, TokenType_Function)) {
+        if(!acceptToken(parser, TokenType_LParen)) {
+            return false;
+        }
+
+        node->startToken = startToken;
+        node->type = ASTNodeType_FunctionType;
+        ASTNodeFunctionType *function = &node->functionTypeNode;
+        function->firstParameter = 0x0;
+        function->firstReturnParameter = 0x0;
+
+        ASTNode *lastParameter = 0x0;
+        if(!acceptToken(parser, TokenType_RParen)) {
+            parseFunctionParameters(parser, &function->firstParameter, &lastParameter);
+            expectToken(parser, TokenType_RParen);
+        }
+
+        function->stateMutability = INVALID_TOKEN_ID;
+        function->visibility = INVALID_TOKEN_ID;
+        for(;;) {
+            if(acceptToken(parser, TokenType_Internal)) {
+                if(function->visibility != INVALID_TOKEN_ID) {
+                    parser->current -= 1;
+                    break;
+                }
+                function->visibility = peekLastTokenId(parser);
+            } else if(acceptToken(parser, TokenType_External)) {
+                if(function->visibility != INVALID_TOKEN_ID) {
+                    parser->current -= 1;
+                    break;
+                }
+                function->visibility = peekLastTokenId(parser);
+            } else if(acceptToken(parser, TokenType_Private)) {
+                if(function->visibility != INVALID_TOKEN_ID) {
+                    parser->current -= 1;
+                    break;
+                }
+                function->visibility = peekLastTokenId(parser);
+            } else if(acceptToken(parser, TokenType_Public)) {
+                if(function->visibility != INVALID_TOKEN_ID) {
+                    parser->current -= 1;
+                    break;
+                }
+                function->visibility = peekLastTokenId(parser);
+            } else if(acceptToken(parser, TokenType_Pure)) {
+                function->stateMutability = peekLastTokenId(parser);
+            } else if(acceptToken(parser, TokenType_View)) {
+                function->stateMutability = peekLastTokenId(parser);
+            } else if(acceptToken(parser, TokenType_Payable)) {
+                function->stateMutability = peekLastTokenId(parser);
+            } else {
+                break;
+            }
+        }
+
+        if(acceptToken(parser, TokenType_Returns)) {
+            expectToken(parser, TokenType_LParen);
+
+            if(!acceptToken(parser, TokenType_RParen)) {
+                ASTNode *lastReturnParameter = 0x0;
+                parseFunctionParameters(parser, &function->firstReturnParameter, &lastReturnParameter);
+                expectToken(parser, TokenType_RParen);
             }
         }
     } else {
@@ -974,7 +944,7 @@ parseType(Parser *parser, ASTNode *node) {
     node->endToken = parser->current - 1;
 
     while(acceptToken(parser, TokenType_LBracket)) {
-        ASTNode *copy = structPush(parser->arena, ASTNode);
+        ASTNode *copy = allocateNode(parser);
         *copy = *node;
 
         node->startToken = startToken;
@@ -986,7 +956,7 @@ parseType(Parser *parser, ASTNode *node) {
         }
 
         if(!acceptToken(parser, TokenType_RBracket)) {
-            node->arrayTypeNode.lengthExpression = structPush(parser->arena, ASTNode);
+            node->arrayTypeNode.lengthExpression = allocateNode(parser);
             parseExpression(parser, node->arrayTypeNode.lengthExpression);
             if(!acceptToken(parser, TokenType_RBracket)) {
                 return false;
@@ -998,11 +968,12 @@ parseType(Parser *parser, ASTNode *node) {
     return true;
 }
 
-static bool
+static void
 parsePragma(Parser *parser, ASTNode *node) {
     node->startToken = parser->current - 1;
     node->type = ASTNodeType_Pragma;
     ASTNodePragma *pragma = &node->pragmaNode;
+    pragma->following = (TokenIdList){0};
 
     pragma->major = parseIdentifier(parser);
     assertError(pragma->major != INVALID_TOKEN_ID, parser,
@@ -1019,65 +990,65 @@ parsePragma(Parser *parser, ASTNode *node) {
     assertError(pragma->following.count > 0, parser, "Expected pragma body");
 
     node->endToken = parser->current - 1;
-
-    return true;
 }
 
-static bool
+static void
 parseImport(Parser *parser, ASTNode *node) {
+    node->type = ASTNodeType_Import;
     node->startToken = parser->current - 1;
-    if(acceptToken(parser, TokenType_StringLit)) {
-        node->pathTokenId = peekLastTokenId(parser);
+    ASTNodeImport *import = &node->importNode;
+    import->symbols = (TokenIdList){0};
+    import->symbolAliases = (TokenIdList){0};
 
-        node->unitAliasTokenId = INVALID_TOKEN_ID;
+    if(acceptToken(parser, TokenType_StringLit)) {
+        import->pathTokenId = peekLastTokenId(parser);
+
+        import->unitAliasTokenId = INVALID_TOKEN_ID;
         if(acceptToken(parser, TokenType_As)) {
             TokenId unitAliasTokenId = parseIdentifier(parser);
             assertError(unitAliasTokenId != INVALID_TOKEN_ID, parser,
                         "Expected identifier in import alias, received (%S)", tokenTypeToString(peekTokenType(parser)));
-            node->unitAliasTokenId = unitAliasTokenId;
+            import->unitAliasTokenId = unitAliasTokenId;
         }
     } else if(acceptToken(parser, TokenType_Star)) {
         expectToken(parser, TokenType_As);
         TokenId unitAliasTokenId = parseIdentifier(parser);
         assertError(unitAliasTokenId != INVALID_TOKEN_ID, parser,
                     "Expected identifier in import alias, received (%S)", tokenTypeToString(peekTokenType(parser)));
-        node->unitAliasTokenId = unitAliasTokenId;
+        import->unitAliasTokenId = unitAliasTokenId;
         expectToken(parser, TokenType_From);
         expectToken(parser, TokenType_StringLit);
-        node->pathTokenId = peekLastTokenId(parser);
+        import->pathTokenId = peekLastTokenId(parser);
     } else if(acceptToken(parser, TokenType_LBrace)) {
-       do {
+        do {
             TokenId symbolName = parseIdentifier(parser);
             assertError(symbolName != INVALID_TOKEN_ID, parser,
                         "Expected identifier in import symbol list, received (%S)", tokenTypeToString(peekTokenType(parser)));
-            listPushTokenId(&node->symbols, symbolName, parser->arena);
+            listPushTokenId(&import->symbols, symbolName, parser->arena);
 
             if(acceptToken(parser, TokenType_As)) {
                 TokenId symbolAliasName = parseIdentifier(parser);
                 assertError(symbolAliasName != INVALID_TOKEN_ID, parser,
                             "Expected identifier in import symbol alias, received (%S)", tokenTypeToString(peekTokenType(parser)));
-                listPushTokenId(&node->symbolAliases, symbolAliasName, parser->arena);
+                listPushTokenId(&import->symbolAliases, symbolAliasName, parser->arena);
             } else {
-                listPushTokenId(&node->symbolAliases, INVALID_TOKEN_ID, parser->arena);
+                listPushTokenId(&import->symbolAliases, INVALID_TOKEN_ID, parser->arena);
             }
         } while(acceptToken(parser, TokenType_Comma));
 
         expectToken(parser, TokenType_RBrace);
         expectToken(parser, TokenType_From);
         expectToken(parser, TokenType_StringLit);
-        node->pathTokenId = peekLastTokenId(parser);
-        node->unitAliasTokenId = INVALID_TOKEN_ID;
+        import->pathTokenId = peekLastTokenId(parser);
+        import->unitAliasTokenId = INVALID_TOKEN_ID;
     } else {
         reportError(parser, "Unexpected token while parsing import - %S",
                     tokenTypeToString(peekTokenType(parser)));
     }
 
-    node->type = ASTNodeType_Import;
 
     expectToken(parser, TokenType_Semicolon);
     node->endToken = parser->current - 1;
-
-    return true;
 }
 
 static u16
@@ -1097,7 +1068,7 @@ parseUserDefinableOperator(Parser *parser) {
        nextTokenIs(parser, TokenType_LTick) |
        nextTokenIs(parser, TokenType_LeftEqual) |
        nextTokenIs(parser, TokenType_NotEqual)
-      ) {
+       ) {
         return advanceToken(parser);
     }
 
@@ -1106,7 +1077,7 @@ parseUserDefinableOperator(Parser *parser) {
     return 0;
 }
 
-static bool
+static void
 parseUsing(Parser *parser, ASTNode *node) {
     node->startToken = parser->current - 1;
     if(acceptToken(parser, TokenType_LParen)) {
@@ -1115,15 +1086,17 @@ parseUsing(Parser *parser, ASTNode *node) {
 
     node->type = ASTNodeType_Using;
     ASTNodeUsing *using = &node->usingNode;
+    using->firstIdentifier = 0x0;
+    using->operators = (U16List){0};
 
+    ASTNode *last = 0x0;
     if(acceptToken(parser, TokenType_LBrace)) {
         using->onLibrary = 0;
         do {
-            ASTNodeLink *identifierLink = structPush(parser->arena, ASTNodeLink);
-            bool isSuccess = parseType(parser, &identifierLink->node);
+            ASTNode *identifier = allocateNode(parser);
+            bool isSuccess = parseType(parser, identifier);
             assertError(isSuccess, parser, "Expected type in using statement, received (%S)", tokenTypeToString(peekTokenType(parser)));
-            SLL_QUEUE_PUSH(using->identifiers.head, using->identifiers.last, identifierLink);
-            using->identifiers.count += 1;
+            SLL_QUEUE_PUSH(using->firstIdentifier, last, identifier);
 
             u16 operator = 0;
             if(acceptToken(parser, TokenType_As)) {
@@ -1135,10 +1108,9 @@ parseUsing(Parser *parser, ASTNode *node) {
         expectToken(parser, TokenType_RBrace);
     } else {
         using->onLibrary = 1;
-        ASTNodeLink *identifierLink = structPush(parser->arena, ASTNodeLink);
-        parseType(parser, &identifierLink->node);
-        SLL_QUEUE_PUSH(using->identifiers.head, using->identifiers.last, identifierLink);
-        using->identifiers.count += 1;
+        ASTNode *identifier = allocateNode(parser);
+        parseType(parser, identifier);
+        SLL_QUEUE_PUSH(using->firstIdentifier, last, identifier);
     }
 
     expectToken(parser, TokenType_For);
@@ -1146,30 +1118,31 @@ parseUsing(Parser *parser, ASTNode *node) {
     if(acceptToken(parser, TokenType_Star)) {
         using->forType = 0x0;
     } else {
-        using->forType = structPush(parser->arena, ASTNode);
+        using->forType = allocateNode(parser);
         parseType(parser, using->forType);
     }
 
-    using->global = 0;
+    using->global = INVALID_TOKEN_ID;
     if(acceptToken(parser, TokenType_Global)) {
-        using->global = 1;
+        using->global = peekLastTokenId(parser);
     }
 
     expectToken(parser, TokenType_Semicolon);
     node->endToken = parser->current - 1;
-
-    return true;
 }
 
-static bool
+static void
 parseEnum(Parser *parser, ASTNode *node) {
     node->startToken = parser->current - 1;
     node->type = ASTNodeType_EnumDefinition;
 
+    ASTNodeEnum *enumNode = &node->enumNode;
+    enumNode->values = (TokenIdList){0};
+
     TokenId nameTokenId = parseIdentifier(parser);
     assertError(nameTokenId != INVALID_TOKEN_ID, parser,
                 "Name of enum must be an identifier, received (%S)", tokenTypeToString(peekTokenType(parser)));
-    node->nameTokenId = nameTokenId;
+    enumNode->nameTokenId = nameTokenId;
     expectToken(parser, TokenType_LBrace);
 
     if(!acceptToken(parser, TokenType_RBrace)) {
@@ -1177,18 +1150,16 @@ parseEnum(Parser *parser, ASTNode *node) {
             TokenId valueName = parseIdentifier(parser);
             assertError(valueName != INVALID_TOKEN_ID, parser,
                         "Enum value must be an identifier, received (%S)", tokenTypeToString(peekTokenType(parser)));
-            listPushTokenId(&node->values, valueName, parser->arena);
+            listPushTokenId(&enumNode->values, valueName, parser->arena);
         } while(acceptToken(parser, TokenType_Comma));
 
         expectToken(parser, TokenType_RBrace);
     }
 
     node->endToken = parser->current - 1;
-
-    return true;
 }
 
-static bool
+static void
 parseStruct(Parser *parser, ASTNode *baseNode) {
     baseNode->startToken = parser->current - 1;
     baseNode->type = ASTNodeType_Struct;
@@ -1200,16 +1171,17 @@ parseStruct(Parser *parser, ASTNode *baseNode) {
     node->nameTokenId = nameTokenId;
     expectToken(parser, TokenType_LBrace);
 
+    node->firstMember = 0x0;
+    ASTNode *lastMember = 0x0;
     while(!acceptToken(parser, TokenType_RBrace)) {
-        parseVariableDeclarationIntoList(parser, &node->members);
+        parseVariableDeclarationIntoList(parser, &node->firstMember, &lastMember);
         expectToken(parser, TokenType_Semicolon);
     }
 
     baseNode->endToken = parser->current - 1;
-    return true;
 }
 
-static bool
+static void
 parseError(Parser *parser, ASTNode *node) {
     node->startToken = parser->current - 1;
     node->type = ASTNodeType_Error;
@@ -1219,16 +1191,17 @@ parseError(Parser *parser, ASTNode *node) {
                 "Name of error must be an identifier, received (%S)", tokenTypeToString(peekTokenType(parser)));
 
     expectToken(parser, TokenType_LParen);
+    error->firstParameter = 0x0;
+    ASTNode *lastParameter = 0x0;
     if(!acceptToken(parser, TokenType_RParen)) {
-        parseFunctionParameters(parser, &error->parameters);
+        parseFunctionParameters(parser, &error->firstParameter, &lastParameter);
         expectToken(parser, TokenType_RParen);
     }
     expectToken(parser, TokenType_Semicolon);
     node->endToken = parser->current - 1;
-    return true;
 }
 
-static bool
+static void
 parseEvent(Parser *parser, ASTNode *node) {
     node->startToken = parser->current - 1;
     node->type = ASTNodeType_Event;
@@ -1239,8 +1212,11 @@ parseEvent(Parser *parser, ASTNode *node) {
 
     expectToken(parser, TokenType_LParen);
 
+    event->firstParameter = 0x0;
+    event->anonymous = 0;
+    ASTNode *lastParameter = 0x0;
     if(!acceptToken(parser, TokenType_RParen)) {
-        parseFunctionParameters(parser, &event->parameters);
+        parseFunctionParameters(parser, &event->firstParameter, &lastParameter);
         expectToken(parser, TokenType_RParen);
     }
 
@@ -1250,10 +1226,9 @@ parseEvent(Parser *parser, ASTNode *node) {
 
     expectToken(parser, TokenType_Semicolon);
     node->endToken = parser->current - 1;
-    return true;
 }
 
-static bool
+static void
 parseTypedef(Parser *parser, ASTNode *node) {
     node->startToken = parser->current - 1;
     node->type = ASTNodeType_Typedef;
@@ -1265,143 +1240,93 @@ parseTypedef(Parser *parser, ASTNode *node) {
 
     expectToken(parser, TokenType_Is);
 
-    typedefNode->type = structPush(parser->arena, ASTNode);
+    typedefNode->type = allocateNode(parser);
     parseType(parser, typedefNode->type);
     assertError(typedefNode->type->type == ASTNodeType_BaseType, parser,
                 "Typedef type must be a base type");
     expectToken(parser, TokenType_Semicolon);
     node->endToken = parser->current - 1;
-    return true;
 }
+
+static const u32 operatorPrecedenceByToken[TokenType_Count] = {
+    [TokenType_PlusPlus]        = (u32)-1,
+    [TokenType_MinusMinus]     = (u32)-1,
+    [TokenType_Dot]            = (u32)-1,
+    [TokenType_LParen]         = (u32)-1,
+    [TokenType_LBrace]         = (u32)-1,
+    [TokenType_LBracket]       = (u32)-1,
+    [TokenType_StarStar]       = (u32)-3,
+    [TokenType_Star]           = (u32)-4,
+    [TokenType_Divide]         = (u32)-4,
+    [TokenType_Percent]        = (u32)-4,
+    [TokenType_Plus]           = (u32)-5,
+    [TokenType_Minus]          = (u32)-5,
+    [TokenType_LeftShift]      = (u32)-6,
+    [TokenType_RightShift]     = (u32)-6,
+    [TokenType_RightShiftZero] = (u32)-6,
+    [TokenType_Ampersand]      = (u32)-7,
+    [TokenType_Carrot]         = (u32)-8,
+    [TokenType_Pipe]           = (u32)-9,
+    [TokenType_LeftEqual]      = (u32)-10,
+    [TokenType_RightEqual]     = (u32)-10,
+    [TokenType_LTick]          = (u32)-10,
+    [TokenType_RTick]          = (u32)-10,
+    [TokenType_EqualEqual]     = (u32)-11,
+    [TokenType_NotEqual]       = (u32)-11,
+    [TokenType_LogicalAnd]     = (u32)-12,
+    [TokenType_LogicalOr]      = (u32)-13,
+    [TokenType_QuestionMark]   = (u32)-14,
+    [TokenType_Equal]          = (u32)-15,
+    [TokenType_OrEqual]        = (u32)-15,
+    [TokenType_XorEqual]       = (u32)-15,
+    [TokenType_AndEqual]       = (u32)-15,
+    [TokenType_LeftShiftEqual] = (u32)-15,
+    [TokenType_RightShiftEqual] = (u32)-15,
+    [TokenType_PlusEqual]      = (u32)-15,
+    [TokenType_MinusEqual]     = (u32)-15,
+    [TokenType_StarEqual]      = (u32)-15,
+    [TokenType_DivideEqual]    = (u32)-15,
+    [TokenType_PercentEqual]   = (u32)-15,
+};
 
 static bool
 isOperator(TokenType type) {
-    switch(type) {
-        case TokenType_PlusPlus:
-        case TokenType_MinusMinus:
-        case TokenType_Dot:
-        case TokenType_LParen:
-        case TokenType_LBrace:
-        case TokenType_LBracket:
-        case TokenType_StarStar:
-        case TokenType_Star:
-        case TokenType_Divide:
-        case TokenType_Percent:
-        case TokenType_Plus:
-        case TokenType_Minus:
-        case TokenType_Ampersand:
-        case TokenType_Carrot:
-        case TokenType_Pipe:
-        case TokenType_LeftShift:
-        case TokenType_RightShift:
-        case TokenType_RightShiftZero:
-        case TokenType_LeftEqual:
-        case TokenType_RightEqual:
-        case TokenType_LTick:
-        case TokenType_RTick:
-        case TokenType_EqualEqual:
-        case TokenType_NotEqual:
-        case TokenType_LogicalAnd:
-        case TokenType_LogicalOr:
-        case TokenType_Equal:
-        case TokenType_OrEqual:
-        case TokenType_XorEqual:
-        case TokenType_AndEqual:
-        case TokenType_LeftShiftEqual:
-        case TokenType_RightShiftEqual:
-        case TokenType_PlusEqual:
-        case TokenType_MinusEqual:
-        case TokenType_StarEqual:
-        case TokenType_DivideEqual:
-        case TokenType_PercentEqual:
-        case TokenType_QuestionMark: return true;
-        default: return false;
-    }
+    return operatorPrecedenceByToken[type] != 0;
 }
 
 static u32
 getOperatorPrecedence(Parser *parser, TokenType type) {
-    switch(type) {
-        case TokenType_PlusPlus:
-        case TokenType_MinusMinus:
-        case TokenType_Dot:
-        case TokenType_LParen:
-        case TokenType_LBrace:
-        case TokenType_LBracket: return -1;
-        case TokenType_StarStar: return -3;
-        case TokenType_Star:
-        case TokenType_Divide:
-        case TokenType_Percent: return -4;
-        case TokenType_Plus:
-        case TokenType_Minus: return -5;
-        case TokenType_LeftShift:
-        case TokenType_RightShift:
-        case TokenType_RightShiftZero: return -6;
-        case TokenType_Ampersand: return -7;
-        case TokenType_Carrot: return -8;
-        case TokenType_Pipe: return -9;
-        case TokenType_LeftEqual:
-        case TokenType_RightEqual:
-        case TokenType_LTick:
-        case TokenType_RTick: return -10;
-        case TokenType_EqualEqual:
-        case TokenType_NotEqual: return -11;
-        case TokenType_LogicalAnd: return -12;
-        case TokenType_LogicalOr: return -13;
-        case TokenType_QuestionMark: return -14;
-        case TokenType_Equal:
-        case TokenType_OrEqual:
-        case TokenType_XorEqual:
-        case TokenType_AndEqual:
-        case TokenType_LeftShiftEqual:
-        case TokenType_RightShiftEqual:
-        case TokenType_PlusEqual:
-        case TokenType_MinusEqual:
-        case TokenType_StarEqual:
-        case TokenType_DivideEqual:
-        case TokenType_PercentEqual: return -15;
-        default: reportError(parser, "Found token is not an operator - %S", tokenTypeToString(type));
-    }
-
-    return 0;
+    (void)parser;
+    return operatorPrecedenceByToken[type];
 }
+
+static const u32 unaryOperatorPrecedenceByToken[TokenType_Count] = {
+    [TokenType_New]         = (u32)-1,
+    [TokenType_Exclamation] = (u32)-2,
+    [TokenType_Minus]       = (u32)-2,
+    [TokenType_Plus]        = (u32)-2,
+    [TokenType_Tylde]       = (u32)-2,
+    [TokenType_PlusPlus]    = (u32)-2,
+    [TokenType_MinusMinus]  = (u32)-2,
+    [TokenType_Delete]      = (u32)-2,
+};
 
 static bool
 isUnaryOperator(TokenType type) {
-    switch(type) {
-        case TokenType_New:
-        case TokenType_Exclamation:
-        case TokenType_Minus:
-        case TokenType_Plus:
-        case TokenType_Tylde:
-        case TokenType_PlusPlus:
-        case TokenType_MinusMinus:
-        case TokenType_Delete: return true;
-        default: return false;
-    }
+    return unaryOperatorPrecedenceByToken[type] != 0;
 }
 
 static u32
 getUnaryOperatorPrecedence(Parser *parser, TokenType type) {
-    switch(type) {
-        case TokenType_New: return -1;
-        case TokenType_Exclamation:
-        case TokenType_Minus:
-        case TokenType_Plus:
-        case TokenType_Tylde:
-        case TokenType_PlusPlus:
-        case TokenType_MinusMinus:
-        case TokenType_Delete: return -2;
-        default: reportError(parser, "Found token is not an unary operator - %S", tokenTypeToString(type));
-    }
-
-    return 0;
+    (void)parser;
+    return unaryOperatorPrecedenceByToken[type];
 }
 
 static bool parseExpressionImpl(Parser *parser, ASTNode *node, u32 previousPrecedence);
 
 static void
-parseCallArgumentList(Parser *parser, ASTNodeList *expressions, TokenIdList *names) {
+parseCallArgumentList(Parser *parser, ASTNode **firstExpression, TokenIdList *names) {
+    ASTNode *lastExpression = 0x0;
     if(!acceptToken(parser, TokenType_RParen)) {
         if(acceptToken(parser, TokenType_LBrace)) {
             do {
@@ -1412,308 +1337,326 @@ parseCallArgumentList(Parser *parser, ASTNodeList *expressions, TokenIdList *nam
 
                 expectToken(parser, TokenType_Colon);
 
-                ASTNodeLink *expression = structPush(parser->arena, ASTNodeLink);
-                parseExpressionImpl(parser, &expression->node, 0);
+                ASTNode *expression = allocateNode(parser);
+                parseExpressionImpl(parser, expression, 0);
 
-                SLL_QUEUE_PUSH(expressions->head, expressions->last, expression);
-                expressions->count += 1;
+                SLL_QUEUE_PUSH(*firstExpression, lastExpression, expression);
             } while(acceptToken(parser, TokenType_Comma));
             expectToken(parser, TokenType_RBrace);
         } else {
             do {
-                ASTNodeLink *argument = structPush(parser->arena, ASTNodeLink);
-                parseExpressionImpl(parser, &argument->node, 0);
+                ASTNode *argument = allocateNode(parser);
+                parseExpressionImpl(parser, argument, 0);
 
-                SLL_QUEUE_PUSH(expressions->head, expressions->last, argument);
-                expressions->count += 1;
+                SLL_QUEUE_PUSH(*firstExpression, lastExpression, argument);
             } while(acceptToken(parser, TokenType_Comma));
         }
+
         expectToken(parser, TokenType_RParen);
     }
 }
 
 static ASTNode *
 parseFunctionCallExpression(Parser *parser, ASTNode *node) {
-    ASTNode *expression = structPush(parser->arena, ASTNode);
+    ASTNode *expression = allocateNode(parser);
     *expression = *node;
     expression->endToken = parser->current - 2;
 
-    memset(node, 0, sizeof(ASTNode));
     node->startToken = expression->startToken;
     node->type = ASTNodeType_FunctionCallExpression;
     ASTNodeFunctionCallExpression *functionCall = &node->functionCallExpressionNode;
 
     functionCall->expression = expression;
-    parseCallArgumentList(parser, &functionCall->argumentsExpression, &functionCall->argumentsName);
+    functionCall->firstArgumentExpression = 0x0;
+    functionCall->argumentsName = (TokenIdList){0};
+    parseCallArgumentList(parser, &functionCall->firstArgumentExpression, &functionCall->argumentsName);
 
     return node;
 }
 
 static bool
 parseExpressionImpl(Parser *parser, ASTNode *node, u32 previousPrecedence) {
-    u32 startPosition = getCurrentParserPosition(parser);
     node->startToken = parser->current;
 
-    if(acceptToken(parser, TokenType_HexNumberLit)) {
-        node->type = ASTNodeType_NumberLitExpression;
-        node->numberLitExpressionNode.value = peekLastTokenId(parser);
-        node->numberLitExpressionNode.subdenomination = INVALID_TOKEN_ID;
-    } else if(acceptToken(parser, TokenType_NumberLit)) {
-        node->type = ASTNodeType_NumberLitExpression;
-        node->numberLitExpressionNode.value = peekLastTokenId(parser);
-        node->numberLitExpressionNode.subdenomination = parseSubdenomination(parser);
-    } else if(acceptToken(parser, TokenType_StringLit)) {
-        node->type = ASTNodeType_StringLitExpression;
-        do {
-            TokenId literal = peekLastTokenId(parser);
-            listPushTokenId(&node->stringLitExpressionNode.values, literal, parser->arena);
-        } while(acceptToken(parser, TokenType_StringLit));
-    } else if(acceptToken(parser, TokenType_HexStringLit)) {
-        node->type = ASTNodeType_HexStringLitExpression;
-        do {
-            TokenId literal = peekLastTokenId(parser);
-            listPushTokenId(&node->stringLitExpressionNode.values, literal, parser->arena);
-        } while(acceptToken(parser, TokenType_HexStringLit));
-    } else if(acceptToken(parser, TokenType_UnicodeStringLit)) {
-        node->type = ASTNodeType_UnicodeStringLitExpression;
-        do {
-            TokenId literal = peekLastTokenId(parser);
-            listPushTokenId(&node->stringLitExpressionNode.values, literal, parser->arena);
-        } while(acceptToken(parser, TokenType_UnicodeStringLit));
-    } else if(acceptToken(parser, TokenType_True) || acceptToken(parser, TokenType_False)) {
-        node->type = ASTNodeType_BoolLitExpression;
-        node->boolLitExpressionNode.value = peekLastTokenId(parser);
-    } else if(acceptToken(parser, TokenType_LParen)) {
-        node->type = ASTNodeType_TupleExpression;
-
-        if(!acceptToken(parser, TokenType_RParen)) {
+    TokenType type = peekTokenType(parser);
+    switch(advanceToken(parser)) {
+        case TokenType_HexNumberLit: {
+            node->type = ASTNodeType_NumberLitExpression;
+            node->numberLitExpressionNode.value = peekLastTokenId(parser);
+            node->numberLitExpressionNode.subdenomination = INVALID_TOKEN_ID;
+        } break;
+        case TokenType_NumberLit: {
+            node->type = ASTNodeType_NumberLitExpression;
+            node->numberLitExpressionNode.value = peekLastTokenId(parser);
+            node->numberLitExpressionNode.subdenomination = parseSubdenomination(parser);
+        } break;
+        case TokenType_StringLit: {
+            node->type = ASTNodeType_StringLitExpression;
+            node->stringLitExpressionNode.values = (TokenIdList){0};
             do {
-                ASTNodeLink *element = structPush(parser->arena, ASTNodeLink);
-                element->node.type = ASTNodeType_None;
+                TokenId literal = peekLastTokenId(parser);
+                listPushTokenId(&node->stringLitExpressionNode.values, literal, parser->arena);
+            } while(acceptToken(parser, TokenType_StringLit));
+        } break;
+        case TokenType_HexStringLit: {
+            node->type = ASTNodeType_HexStringLitExpression;
+            node->stringLitExpressionNode.values = (TokenIdList){0};
+            do {
+                TokenId literal = peekLastTokenId(parser);
+                listPushTokenId(&node->stringLitExpressionNode.values, literal, parser->arena);
+            } while(acceptToken(parser, TokenType_HexStringLit));
+        } break;
+        case TokenType_UnicodeStringLit: {
+            node->type = ASTNodeType_UnicodeStringLitExpression;
+            node->stringLitExpressionNode.values = (TokenIdList){0};
+            do {
+                TokenId literal = peekLastTokenId(parser);
+                listPushTokenId(&node->stringLitExpressionNode.values, literal, parser->arena);
+            } while(acceptToken(parser, TokenType_UnicodeStringLit));
+        } break;
+        case TokenType_False:
+        case TokenType_True: {
+            node->type = ASTNodeType_BoolLitExpression;
+            node->boolLitExpressionNode.value = peekLastTokenId(parser);
+        } break;
+        case TokenType_LParen: {
+            node->type = ASTNodeType_TupleExpression;
+            node->tupleExpressionNode.firstElement = 0x0;
 
-                if(!nextTokenIs(parser, TokenType_RParen) && !nextTokenIs(parser, TokenType_Comma)) {
-                    parseExpressionImpl(parser, &element->node, 0);
-                }
-                SLL_QUEUE_PUSH(node->tupleExpressionNode.elements.head, node->tupleExpressionNode.elements.last, element);
-                node->tupleExpressionNode.elements.count += 1;
-            } while (acceptToken(parser, TokenType_Comma));
+            ASTNode *lastElement = 0x0;
+            if(!acceptToken(parser, TokenType_RParen)) {
+                do {
+                    ASTNode *element = allocateNode(parser);
+                    element->type = ASTNodeType_None;
 
-            expectToken(parser, TokenType_RParen);
-        }
-    } else if(acceptToken(parser, TokenType_LBracket)) {
-        node->type = ASTNodeType_InlineArrayExpression;
-        ASTNodeInlineArrayExpression *array = &node->inlineArrayExpressionNode;
+                    if(!nextTokenIs(parser, TokenType_RParen) && !nextTokenIs(parser, TokenType_Comma)) {
+                        parseExpressionImpl(parser, element, 0);
+                    }
+                    SLL_QUEUE_PUSH(node->tupleExpressionNode.firstElement, lastElement, element);
+                } while (acceptToken(parser, TokenType_Comma));
 
-        do {
-            ASTNodeLink *element = structPush(parser->arena, ASTNodeLink);
-            parseExpressionImpl(parser, &element->node, 0);
-            SLL_QUEUE_PUSH(array->expressions.head, array->expressions.last, element);
-            array->expressions.count += 1;
-        } while(acceptToken(parser, TokenType_Comma));
-
-        expectToken(parser, TokenType_RBracket);
-    } else if(isUnaryOperator(peekTokenType(parser))) {
-        u32 operator = peekTokenType(parser);
-
-        if(operator == TokenType_New) {
-            node->type = ASTNodeType_NewExpression;
-            node->newExpressionNode.typeName = structPush(parser->arena, ASTNode);
-            advanceToken(parser);
-
-            parseType(parser, node->newExpressionNode.typeName);
-        } else {
-            node->type = ASTNodeType_UnaryExpression;
-            node->unaryExpressionNode.operator = operator;
-            node->unaryExpressionNode.subExpression = structPush(parser->arena, ASTNode);
-            advanceToken(parser);
-
-            u32 precedence = getUnaryOperatorPrecedence(parser, node->unaryExpressionNode.operator);
-            parseExpressionImpl(parser, node->unaryExpressionNode.subExpression, precedence);
-        }
-    } else if(parseIdentifier(parser) != INVALID_TOKEN_ID) {
-        String identString = peekLastTokenString(parser);
-
-        if(isBaseTypeName(identString)) {
-            u32 startPosition = getCurrentParserPosition(parser);
-            parser->current -= 1;
-            if(!parseType(parser, node)) {
-                setCurrentParserPosition(parser, startPosition);
-                u32 startPosition = getCurrentParserPosition(parser);
-                node->type = ASTNodeType_BaseType;
-                node->baseTypeNode.typeName = peekLastTokenId(parser);
-
-                node->baseTypeNode.payable = 0;
-                if(acceptToken(parser, TokenType_Payable)) {
-                    assertError(stringMatch(getTokenString(parser->tokens, node->baseTypeNode.typeName), LIT_TO_STR("address")),
-                                parser, "Only address types can be payable");
-                    node->baseTypeNode.payable = 1;
-                }
+                expectToken(parser, TokenType_RParen);
             }
-        } else {
+        } break;
+        case TokenType_LBracket: {
+            node->type = ASTNodeType_InlineArrayExpression;
+            ASTNodeInlineArrayExpression *array = &node->inlineArrayExpressionNode;
+            array->firstExpression = 0x0;
+
+            ASTNode *lastExpression = 0x0;
+            do {
+                ASTNode *element = allocateNode(parser);
+                parseExpressionImpl(parser, element, 0);
+                SLL_QUEUE_PUSH(array->firstExpression, lastExpression, element);
+            } while(acceptToken(parser, TokenType_Comma));
+
+            expectToken(parser, TokenType_RBracket);
+        } break;
+        case TokenType_Type: {
             node->type = ASTNodeType_IdentifierExpression;
             node->identifierExpressionNode.value = peekLastTokenId(parser);
-        }
-    } else if(acceptToken(parser, TokenType_Type)) {
-        node->type = ASTNodeType_IdentifierExpression;
-        node->identifierExpressionNode.value = peekLastTokenId(parser);
 
-        expectToken(parser, TokenType_LParen);
-        parseFunctionCallExpression(parser, node);
-    } else {
-        reportError(parser, "Unexpected token while parsing expression - %S",
-                    tokenTypeToString(peekTokenType(parser)));
+            expectToken(parser, TokenType_LParen);
+            parseFunctionCallExpression(parser, node);
+        } break;
+        default: {
+            parser->current -= 1;
+
+            if(parseIdentifier(parser) != INVALID_TOKEN_ID) {
+                String identString = peekLastTokenString(parser);
+
+                if(isBaseTypeName(identString)) {
+                    u32 startPosition = getCurrentParserPosition(parser);
+                    parser->current -= 1;
+                    if(!parseType(parser, node)) {
+                        setCurrentParserPosition(parser, startPosition);
+                        node->type = ASTNodeType_BaseType;
+                        node->baseTypeNode.typeName = peekLastTokenId(parser);
+
+                        node->baseTypeNode.payable = 0;
+                        if(acceptToken(parser, TokenType_Payable)) {
+                            assertError(stringMatch(getTokenString(parser->tokens, node->baseTypeNode.typeName), LIT_TO_STR("address")),
+                                        parser, "Only address types can be payable");
+                            node->baseTypeNode.payable = 1;
+                        }
+                    }
+                } else {
+                    node->type = ASTNodeType_IdentifierExpression;
+                    node->identifierExpressionNode.value = peekLastTokenId(parser);
+                }
+            } else if(isUnaryOperator(peekTokenType(parser))) {
+                u32 operator = peekTokenType(parser);
+                advanceToken(parser);
+
+                if(operator == TokenType_New) {
+                    node->type = ASTNodeType_NewExpression;
+                    node->newExpressionNode.typeName = allocateNode(parser);
+
+                    parseType(parser, node->newExpressionNode.typeName);
+                } else {
+                    node->type = ASTNodeType_UnaryExpression;
+                    node->unaryExpressionNode.operator = operator;
+                    node->unaryExpressionNode.subExpression = allocateNode(parser);
+
+                    u32 precedence = getUnaryOperatorPrecedence(parser, node->unaryExpressionNode.operator);
+                    parseExpressionImpl(parser, node->unaryExpressionNode.subExpression, precedence);
+                }
+            } else {
+                reportError(parser, "Unexpected token while parsing expression - %S",
+                            tokenTypeToString(peekTokenType(parser)));
+            }
+        }
     }
 
     while(true) {
-        startPosition = getCurrentParserPosition(parser);
         TokenType type = peekTokenType(parser);
-        if(!isOperator(type)) {
-            break;
-        }
-
         u32 precedence = getOperatorPrecedence(parser, type);
         if(precedence <= previousPrecedence) {
             break;
         }
-        advanceToken(parser);
 
-        if(type == TokenType_LParen) {
-            parseFunctionCallExpression(parser, node);
-            continue;
-        } else if(type == TokenType_LBracket) {
-            ASTNode *expression = structPush(parser->arena, ASTNode);
-            *expression = *node;
-            expression->endToken = parser->current - 2;
+        switch(advanceToken(parser)) {
+            case TokenType_LParen: {
+                parseFunctionCallExpression(parser, node);
+            } break;
+            case TokenType_LBracket: {
+                ASTNode *expression = allocateNode(parser);
+                *expression = *node;
+                expression->endToken = parser->current - 2;
 
-            ASTNode *firstExpression = 0x0;
-            ASTNode *secondExpression = 0x0;
+                ASTNode *firstExpression = 0x0;
+                ASTNode *secondExpression = 0x0;
 
-            ASTNodeType type = ASTNodeType_ArrayAccessExpression;
-            if(!acceptToken(parser, TokenType_RBracket)) {
-                if(!nextTokenIs(parser, TokenType_Colon)) {
-                    firstExpression = structPush(parser->arena, ASTNode);
-                    parseExpressionImpl(parser, firstExpression, 0);
-                }
+                ASTNodeType type = ASTNodeType_ArrayAccessExpression;
+                if(!acceptToken(parser, TokenType_RBracket)) {
+                    if(!nextTokenIs(parser, TokenType_Colon)) {
+                        firstExpression = allocateNode(parser);
+                        parseExpressionImpl(parser, firstExpression, 0);
+                    }
 
-                if(acceptToken(parser, TokenType_Colon)) {
-                    type = ASTNodeType_ArraySliceExpression;
-                    if(!acceptToken(parser, TokenType_RBracket)) {
-                        secondExpression = structPush(parser->arena, ASTNode);
-                        parseExpressionImpl(parser, secondExpression, 0);
+                    if(acceptToken(parser, TokenType_Colon)) {
+                        type = ASTNodeType_ArraySliceExpression;
+                        if(!acceptToken(parser, TokenType_RBracket)) {
+                            secondExpression = allocateNode(parser);
+                            parseExpressionImpl(parser, secondExpression, 0);
+                            expectToken(parser, TokenType_RBracket);
+                        }
+                    } else {
                         expectToken(parser, TokenType_RBracket);
                     }
+                }
+
+                node->type = type;
+                if(type == ASTNodeType_ArrayAccessExpression) {
+                    node->arrayAccessExpressionNode.expression = expression;
+                    node->arrayAccessExpressionNode.indexExpression = firstExpression;
                 } else {
-                    expectToken(parser, TokenType_RBracket);
+                    node->arraySliceExpressionNode.expression = expression;
+                    node->arraySliceExpressionNode.leftFenceExpression = firstExpression;
+                    node->arraySliceExpressionNode.rightFenceExpression = secondExpression;
                 }
+            } break;
+            case TokenType_LBrace: {
+                u32 startPosition = getCurrentParserPosition(parser) - 1;
+                ASTNode *expression = allocateNode(parser);
+                *expression = *node;
+                expression->endToken = parser->current - 2;
+
+                node->startToken = expression->startToken;
+                node->type = ASTNodeType_NamedParameterExpression;
+                node->namedParametersExpressionNode.expression = expression;
+                node->namedParametersExpressionNode.names = (TokenIdList){0};
+                node->namedParametersExpressionNode.firstExpression = 0x0;
+
+                node->namedParametersExpressionNode.listStartToken = parser->current;
+                ASTNode *lastExpression = 0x0;
+                do {
+                    TokenId identifier = parseIdentifier(parser);
+
+                    if(identifier == INVALID_TOKEN_ID) {
+                        setCurrentParserPosition(parser, startPosition);
+                        *node = *expression;
+                        return false;
+                    }
+
+                    assertError(identifier != INVALID_TOKEN_ID, parser,
+                                "Expected identifier in named parameter list, received (%S)", tokenTypeToString(peekTokenType(parser)));
+                    listPushTokenId(&node->namedParametersExpressionNode.names, identifier, parser->arena);
+
+                    if(!acceptToken(parser, TokenType_Colon)) {
+                        setCurrentParserPosition(parser, startPosition);
+                        *node = *expression;
+                        return false;
+                    }
+
+                    ASTNode *expression = allocateNode(parser);
+                    parseExpressionImpl(parser, expression, 0);
+
+                    SLL_QUEUE_PUSH(node->namedParametersExpressionNode.firstExpression, lastExpression, expression);
+                } while(acceptToken(parser, TokenType_Comma));
+
+                node->namedParametersExpressionNode.listEndToken = parser->current - 1;
+
+                expectToken(parser, TokenType_RBrace);
+            } break;
+            case TokenType_Dot: {
+                ASTNode *expression = allocateNode(parser);
+                *expression = *node;
+                expression->endToken = parser->current - 2;
+
+                node->type = ASTNodeType_MemberAccessExpression;
+                node->memberAccessExpressionNode.expression = expression;
+                node->memberAccessExpressionNode.memberName = parseIdentifier(parser);
+            } break;
+            case TokenType_QuestionMark: {
+                ASTNode *expression = allocateNode(parser);
+                *expression = *node;
+                expression->endToken = parser->current - 2;
+
+                node->type = ASTNodeType_TerneryExpression;
+                node->terneryExpressionNode.condition = expression;
+                node->terneryExpressionNode.trueExpression = allocateNode(parser);
+                node->terneryExpressionNode.falseExpression = allocateNode(parser);
+
+                parseExpressionImpl(parser, node->terneryExpressionNode.trueExpression, 0);
+                expectToken(parser, TokenType_Colon);
+                parseExpressionImpl(parser, node->terneryExpressionNode.falseExpression, 0);
+            } break;
+            case TokenType_MinusMinus:
+            case TokenType_PlusPlus: {
+                ASTNode *expression = allocateNode(parser);
+                *expression = *node;
+                expression->endToken = parser->current - 2;
+
+                node->type = ASTNodeType_UnaryExpressionPostfix;
+                node->unaryExpressionNode.operator = type;
+                node->unaryExpressionNode.subExpression = expression;
+            } break;
+            default: {
+                ASTNode *left = allocateNode(parser);
+                *left = *node;
+                left->endToken = parser->current - 2;
+
+                node->type = ASTNodeType_BinaryExpression;
+                node->startToken = left->startToken;
+                node->binaryExpressionNode.left = left;
+                node->binaryExpressionNode.right = allocateNode(parser);
+                node->binaryExpressionNode.operator = type;
+                node->endToken = parser->current - 1;
+
+                // Exponentiation has right associativity
+                precedence -= type == TokenType_StarStar;
+
+                if(!parseExpressionImpl(parser, node->binaryExpressionNode.right, precedence)) {
+                    goto end;
+                }
+
+                node->endToken = parser->current - 1;
             }
-
-            node->type = type;
-            if(type == ASTNodeType_ArrayAccessExpression) {
-                node->arrayAccessExpressionNode.expression = expression;
-                node->arrayAccessExpressionNode.indexExpression = firstExpression;
-            } else {
-                node->arraySliceExpressionNode.expression = expression;
-                node->arraySliceExpressionNode.leftFenceExpression = firstExpression;
-                node->arraySliceExpressionNode.rightFenceExpression = secondExpression;
-            }
-            continue;
-        } else if(type == TokenType_LBrace) {
-            ASTNode *expression = structPush(parser->arena, ASTNode);
-            *expression = *node;
-            expression->endToken = parser->current - 2;
-
-            memset(node, 0, sizeof(ASTNode));
-            node->startToken = expression->startToken;
-            node->type = ASTNodeType_NamedParameterExpression;
-            node->namedParametersExpressionNode.expression = expression;
-
-            node->namedParametersExpressionNode.listStartToken = parser->current;
-            do {
-                TokenId identifier = parseIdentifier(parser);
-
-                if(identifier == INVALID_TOKEN_ID) {
-                    setCurrentParserPosition(parser, startPosition);
-                    *node = *expression;
-                    return false;
-                }
-
-                assertError(identifier != INVALID_TOKEN_ID, parser,
-                            "Expected identifier in named parameter list, received (%S)", tokenTypeToString(peekTokenType(parser)));
-                listPushTokenId(&node->namedParametersExpressionNode.names, identifier, parser->arena);
-
-                if(!acceptToken(parser, TokenType_Colon)) {
-                    setCurrentParserPosition(parser, startPosition);
-                    *node = *expression;
-                    return false;
-                }
-
-                ASTNodeLink *expression = structPush(parser->arena, ASTNodeLink);
-                parseExpressionImpl(parser, &expression->node, 0);
-
-                SLL_QUEUE_PUSH(node->namedParametersExpressionNode.expressions.head,
-                               node->namedParametersExpressionNode.expressions.last,
-                               expression);
-                node->namedParametersExpressionNode.expressions.count += 1;
-            } while(acceptToken(parser, TokenType_Comma));
-
-            node->namedParametersExpressionNode.listEndToken = parser->current - 1;
-
-            expectToken(parser, TokenType_RBrace);
-            continue;
-        } else if(type == TokenType_Dot) {
-            ASTNode *expression = structPush(parser->arena, ASTNode);
-            *expression = *node;
-            expression->endToken = parser->current - 2;
-
-            node->type = ASTNodeType_MemberAccessExpression;
-            node->memberAccessExpressionNode.expression = expression;
-            node->memberAccessExpressionNode.memberName = parseIdentifier(parser);
-            continue;
-        } else if(type == TokenType_QuestionMark) {
-            ASTNode *expression = structPush(parser->arena, ASTNode);
-            *expression = *node;
-            expression->endToken = parser->current - 2;
-
-            node->type = ASTNodeType_TerneryExpression;
-            node->terneryExpressionNode.condition = expression;
-            node->terneryExpressionNode.trueExpression = structPush(parser->arena, ASTNode);
-            node->terneryExpressionNode.falseExpression = structPush(parser->arena, ASTNode);
-
-            parseExpressionImpl(parser, node->terneryExpressionNode.trueExpression, 0);
-            expectToken(parser, TokenType_Colon);
-            parseExpressionImpl(parser, node->terneryExpressionNode.falseExpression, 0);
-            continue;
-        } else if(type == TokenType_PlusPlus | type == TokenType_MinusMinus) {
-            ASTNode *expression = structPush(parser->arena, ASTNode);
-            *expression = *node;
-            expression->endToken = parser->current - 2;
-
-            node->type = ASTNodeType_UnaryExpressionPostfix;
-            node->unaryExpressionNode.operator = type;
-            node->unaryExpressionNode.subExpression = expression;
-            continue;
         }
-
-        ASTNode *left = structPush(parser->arena, ASTNode);
-        *left = *node;
-        left->endToken = parser->current - 2;
-
-        node->type = ASTNodeType_BinaryExpression;
-        node->startToken = left->startToken;
-        node->binaryExpressionNode.left = left;
-        node->binaryExpressionNode.right = structPush(parser->arena, ASTNode);
-        node->binaryExpressionNode.operator = type;
-        node->endToken = parser->current - 1;
-
-        // Exponentiation has right associativity
-        precedence -= type == TokenType_StarStar;
-
-        if(!parseExpressionImpl(parser, node->binaryExpressionNode.right, precedence)) {
-            break;
-        }
-
-        node->endToken = parser->current - 1;
     }
+
+end:;
 
     node->endToken = parser->current - 1;
     return true;
@@ -1732,13 +1675,13 @@ tryParseVariableDeclaration(Parser *parser, ASTNode *node) {
         return false;
     }
 
-    u32 dataLocation = 0;
-    if(acceptToken(parser, TokenType_Memory)) {
-        dataLocation = 1;
-    } else if(acceptToken(parser, TokenType_Storage)) {
-        dataLocation = 2;
-    } else if(acceptToken(parser, TokenType_Calldata)) {
-        dataLocation = 3;
+    TokenId dataLocation = INVALID_TOKEN_ID;
+    switch(peekTokenType(parser)) {
+        case TokenType_Memory:
+        case TokenType_Storage:
+        case TokenType_Calldata: {
+            dataLocation = parser->current++;
+        } break;
     }
 
     TokenId name = parseIdentifier(parser);
@@ -1747,7 +1690,7 @@ tryParseVariableDeclaration(Parser *parser, ASTNode *node) {
         return false;
     }
 
-    ASTNode *type = structPush(parser->arena, ASTNode);
+    ASTNode *type = allocateNode(parser);
     *type = *node;
 
     node->type = ASTNodeType_VariableDeclaration;
@@ -1761,30 +1704,31 @@ tryParseVariableDeclaration(Parser *parser, ASTNode *node) {
 
 static bool
 tryParseVariableDeclarationTuple(Parser *parser, ASTNode *node) {
-    u32 startPosition = getCurrentParserPosition(parser);
-
-    if(!acceptToken(parser, TokenType_LParen)) {
-        setCurrentParserPosition(parser, startPosition);
+    if(!nextTokenIs(parser, TokenType_LParen)) {
         return false;
     }
 
-    ASTNodeVariableDeclarationTupleStatement *tuple = &node->variableDeclarationTupleStatementNode;
-    if(!acceptToken(parser, TokenType_RParen)) {
-        do {
-            ASTNodeLink *declaration = structPush(parser->arena, ASTNodeLink);
-            declaration->node.type = ASTNodeType_None;
+    u32 startPosition = getCurrentParserPosition(parser);
+    expectToken(parser, TokenType_LParen);
 
-            declaration->node.startToken = parser->current;
-            if(peekTokenType(parser) != TokenType_Comma && peekTokenType(parser) != TokenType_RParen) {
-                if(!tryParseVariableDeclaration(parser, &declaration->node)) {
+    ASTNodeVariableDeclarationTupleStatement *tuple = &node->variableDeclarationTupleStatementNode;
+    tuple->firstDeclaration = 0x0;
+    if(!acceptToken(parser, TokenType_RParen)) {
+        ASTNode *lastDeclaration = 0x0;
+        do {
+            ASTNode *declaration = allocateNode(parser);
+
+            declaration->type = ASTNodeType_None;
+            declaration->startToken = parser->current;
+            if(!nextTokenIs(parser, TokenType_Comma) && !nextTokenIs(parser, TokenType_RParen)) {
+                if(!tryParseVariableDeclaration(parser, declaration)) {
                     setCurrentParserPosition(parser, startPosition);
                     return false;
                 }
             }
 
-            declaration->node.endToken = parser->current - 1;
-            SLL_QUEUE_PUSH(tuple->declarations.head, tuple->declarations.last, declaration);
-            tuple->declarations.count += 1;
+            declaration->endToken = parser->current - 1;
+            SLL_QUEUE_PUSH(tuple->firstDeclaration, lastDeclaration, declaration);
         } while(acceptToken(parser, TokenType_Comma));
 
         expectToken(parser, TokenType_RParen);
@@ -1792,7 +1736,7 @@ tryParseVariableDeclarationTuple(Parser *parser, ASTNode *node) {
 
     expectToken(parser, TokenType_Equal);
 
-    tuple->initialValue = structPush(parser->arena, ASTNode);
+    tuple->initialValue = allocateNode(parser);
     parseExpression(parser, tuple->initialValue);
 
     node->type = ASTNodeType_VariableDeclarationTupleStatement;
@@ -1800,530 +1744,566 @@ tryParseVariableDeclarationTuple(Parser *parser, ASTNode *node) {
     return true;
 }
 
-static bool
+static void
 parseYulExpression(Parser *parser, ASTNode *node, YulLexer *lexer) {
     node->startToken = lexer->currentPosition;
 
-    if(acceptYulToken(lexer, YulTokenType_NumberLit)) {
-        node->type = ASTNodeType_YulNumberLitExpression;
-        node->yulNumberLitExpressionNode.value = peekYulLastToken(lexer);
-    } else if(acceptYulToken(lexer, YulTokenType_StringLit)) {
-        node->type = ASTNodeType_YulStringLitExpression;
-        node->yulStringLitExpressionNode.value = peekYulLastToken(lexer);
-    } else if(acceptYulToken(lexer, YulTokenType_HexNumberLit)) {
-        node->type = ASTNodeType_YulHexNumberLitExpression;
-        node->yulHexNumberLitExpressionNode.value = peekYulLastToken(lexer);
-    } else if(acceptYulToken(lexer, YulTokenType_BoolLit)) {
-        node->type = ASTNodeType_YulBoolLitExpression;
-        node->yulBoolLitExpressionNode.value = peekYulLastToken(lexer);
-    } else if(acceptYulToken(lexer, YulTokenType_HexStringLit)) {
-        node->type = ASTNodeType_YulHexStringLitExpression;
-        node->yulHexStringLitExpressionNode.value = peekYulLastToken(lexer);
-    } else if(acceptYulToken(lexer, YulTokenType_Identifier)) {
-        TokenId identifier = peekYulLastToken(lexer);
+    switch(advanceYulToken(lexer)) {
+        case YulTokenType_NumberLit: {
+            node->type = ASTNodeType_YulNumberLitExpression;
+            node->yulNumberLitExpressionNode.value = peekYulLastToken(lexer);
+        } break;
+        case YulTokenType_StringLit: {
+            node->type = ASTNodeType_YulStringLitExpression;
+            node->yulStringLitExpressionNode.value = peekYulLastToken(lexer);
+        } break;
+        case YulTokenType_HexNumberLit: {
+            node->type = ASTNodeType_YulHexNumberLitExpression;
+            node->yulHexNumberLitExpressionNode.value = peekYulLastToken(lexer);
+        } break;
+        case YulTokenType_BoolLit: {
+            node->type = ASTNodeType_YulBoolLitExpression;
+            node->yulBoolLitExpressionNode.value = peekYulLastToken(lexer);
+        } break;
+        case YulTokenType_HexStringLit: {
+            node->type = ASTNodeType_YulHexStringLitExpression;
+            node->yulHexStringLitExpressionNode.value = peekYulLastToken(lexer);
+        } break;
+        case YulTokenType_Identifier: {
+            TokenId identifier = peekYulLastToken(lexer);
 
-        node->type = ASTNodeType_YulMemberAccessExpression;
-        node->yulIdentifierPathExpressionNode.identifiers[0] = identifier;
-        node->yulIdentifierPathExpressionNode.count = 1;
+            node->type = ASTNodeType_YulMemberAccessExpression;
+            node->yulIdentifierPathExpressionNode.identifiers[0] = identifier;
+            node->yulIdentifierPathExpressionNode.count = 1;
 
-        if(acceptYulToken(lexer, YulTokenType_Dot)) {
-            node->yulIdentifierPathExpressionNode.identifiers[1] = parseYulIdentifier(lexer);
-            node->yulIdentifierPathExpressionNode.count = 2;
-        } else if(acceptYulToken(lexer, YulTokenType_LParen)) {
-            memset(&node->yulIdentifierPathExpressionNode, 0, sizeof(node->yulIdentifierPathExpressionNode));
-            node->type = ASTNodeType_YulFunctionCallExpression;
-            ASTNodeYulFunctionCallExpression *functionCall = &node->yulFunctionCallExpressionNode;
-            functionCall->identifier = identifier;
+            if(acceptYulToken(lexer, YulTokenType_Dot)) {
+                node->yulIdentifierPathExpressionNode.identifiers[1] = parseYulIdentifier(lexer);
+                node->yulIdentifierPathExpressionNode.count = 2;
+            } else if(acceptYulToken(lexer, YulTokenType_LParen)) {
+                node->type = ASTNodeType_YulFunctionCallExpression;
+                ASTNodeYulFunctionCallExpression *functionCall = &node->yulFunctionCallExpressionNode;
+                functionCall->identifier = identifier;
+                functionCall->firstArgument = 0x0;
 
-            if(!acceptYulToken(lexer, YulTokenType_RParen)) {
-                do {
-                    ASTNodeLink *argument = structPush(parser->arena, ASTNodeLink);
-                    parseYulExpression(parser, &argument->node, lexer);
-                    SLL_QUEUE_PUSH(functionCall->arguments.head, functionCall->arguments.last, argument);
-                    functionCall->arguments.count += 1;
-                } while(acceptYulToken(lexer, YulTokenType_Comma));
-                expectYulToken(parser, lexer, YulTokenType_RParen);
+                ASTNode *lastArgument = 0x0;
+                if(!acceptYulToken(lexer, YulTokenType_RParen)) {
+                    do {
+                        ASTNode *argument = allocateNode(parser);
+                        parseYulExpression(parser, argument, lexer);
+                        SLL_QUEUE_PUSH(functionCall->firstArgument, lastArgument, argument);
+                    } while(acceptYulToken(lexer, YulTokenType_Comma));
+                    expectYulToken(parser, lexer, YulTokenType_RParen);
+                }
             }
-        }
-    } else {
-        reportError(parser, "Unexpected token while parsing Yul expression - %S", peekYulToken(lexer).string);
+        } break;
+        default: {
+            reportError(parser, "Unexpected token while parsing Yul expression - %d", peekYulLastToken(lexer));
+        } break;
     }
 
     node->endToken = lexer->currentPosition - 1;
-    return true;
 }
 
-static bool
+static void
 parseYulStatement(Parser *parser, ASTNode *node, YulLexer *lexer) {
     node->startToken = lexer->currentPosition;
 
-    if(acceptYulToken(lexer, YulTokenType_LBrace)) {
-        node->type = ASTNodeType_YulBlockStatement;
+    switch(advanceYulToken(lexer)) {
+        case YulTokenType_LBrace: {
+            node->type = ASTNodeType_YulBlockStatement;
+            node->blockStatementNode.firstStatement = 0x0;
 
-        while(!acceptYulToken(lexer, YulTokenType_RBrace)) {
-            ASTNodeLink *statement = structPush(parser->arena, ASTNodeLink);
-            if(!parseYulStatement(parser, &statement->node, lexer)) {
-                continue;
+            ASTNode *lastStatement = 0x0;
+            while(!acceptYulToken(lexer, YulTokenType_RBrace)) {
+                ASTNode *statement = allocateNode(parser);
+                parseYulStatement(parser, statement, lexer);
+
+                SLL_QUEUE_PUSH(node->blockStatementNode.firstStatement, lastStatement, statement);
+            }
+        } break;
+        case YulTokenType_Let: {
+            node->type = ASTNodeType_YulVariableDeclaration;
+            ASTNodeYulVariableDeclaration *declaration = &node->yulVariableDeclarationNode;
+
+            declaration->identifiers = (TokenIdList){0};
+            listPushTokenId(&declaration->identifiers, parseYulIdentifier(lexer), parser->arena);
+            while(acceptYulToken(lexer, YulTokenType_Comma)) {
+                listPushTokenId(&declaration->identifiers, parseYulIdentifier(lexer), parser->arena);
             }
 
-            SLL_QUEUE_PUSH(node->blockStatementNode.statements.head, node->blockStatementNode.statements.last, statement);
-            node->blockStatementNode.statements.count += 1;
-        }
-    } else if(acceptYulToken(lexer, YulTokenType_Let)) {
-        node->type = ASTNodeType_YulVariableDeclaration;
-        ASTNodeYulVariableDeclaration *declaration = &node->yulVariableDeclarationNode;
+            declaration->value = 0x0;
+            if(acceptYulToken(lexer, YulTokenType_ColonEqual)) {
+                declaration->value = allocateNode(parser);
+                parseYulExpression(parser, declaration->value, lexer);
+            }
+        } break;
+        case YulTokenType_Identifier: {
+            TokenId identifier = peekYulLastToken(lexer);
 
-        declaration->identifiers.count = 0;
-        listPushTokenId(&declaration->identifiers, parseYulIdentifier(lexer), parser->arena);
-        while(acceptYulToken(lexer, YulTokenType_Comma)) {
-            listPushTokenId(&declaration->identifiers, parseYulIdentifier(lexer), parser->arena);
-        }
-        if(acceptYulToken(lexer, YulTokenType_ColonEqual)) {
-            declaration->value = structPush(parser->arena, ASTNode);
-            parseYulExpression(parser, declaration->value, lexer);
-        }
-    } else if(acceptYulToken(lexer, YulTokenType_Identifier)) {
-        TokenId identifier = peekYulLastToken(lexer);
+            if(acceptYulToken(lexer, YulTokenType_LParen)) {
+                node->type = ASTNodeType_YulFunctionCallExpression;
+                ASTNodeYulFunctionCallExpression *functionCall = &node->yulFunctionCallExpressionNode;
+                functionCall->identifier = identifier;
+                functionCall->firstArgument = 0x0;
 
-        if(acceptYulToken(lexer, YulTokenType_LParen)) {
-            node->type = ASTNodeType_YulFunctionCallExpression;
-            ASTNodeYulFunctionCallExpression *functionCall = &node->yulFunctionCallExpressionNode;
-            functionCall->identifier = identifier;
+                if(!acceptYulToken(lexer, YulTokenType_RParen)) {
+                    ASTNode *lastArgument = 0x0;
+                    do {
+                        ASTNode *argument = allocateNode(parser);
+                        parseYulExpression(parser, argument, lexer);
+                        SLL_QUEUE_PUSH(functionCall->firstArgument, lastArgument, argument);
+                    } while(acceptYulToken(lexer, YulTokenType_Comma));
+                    expectYulToken(parser, lexer, YulTokenType_RParen);
+                }
+            } else {
+                node->type = ASTNodeType_YulVariableAssignment;
+                ASTNodeYulVariableAssignment *assignment = &node->yulVariableAssignmentNode;
+                assignment->firstPath = 0x0;
+                assignment->value = 0x0;
 
+                ASTNode *path = allocateNode(parser);
+                path->type = ASTNodeType_YulMemberAccessExpression;
+                path->startToken = lexer->currentPosition - 1;
+                path->yulIdentifierPathExpressionNode.count = 1;
+                path->yulIdentifierPathExpressionNode.identifiers[0] = identifier;
+                if(acceptYulToken(lexer, YulTokenType_Dot)) {
+                    path->yulIdentifierPathExpressionNode.count++;
+                    path->yulIdentifierPathExpressionNode.identifiers[1] = parseYulIdentifier(lexer);
+                }
+                path->endToken = lexer->currentPosition - 1;
+
+                ASTNode *lastPath = 0x0;
+                SLL_QUEUE_PUSH(assignment->firstPath, lastPath, path);
+
+                while(acceptYulToken(lexer, YulTokenType_Comma)) {
+                    ASTNode *path = allocateNode(parser);
+                    path->type = ASTNodeType_YulMemberAccessExpression;
+                    path->startToken = lexer->currentPosition;
+                    path->yulIdentifierPathExpressionNode.count = 1;
+                    path->yulIdentifierPathExpressionNode.identifiers[0] = parseYulIdentifier(lexer);
+                    if(acceptYulToken(lexer, YulTokenType_Dot)) {
+                        path->yulIdentifierPathExpressionNode.count++;
+                        path->yulIdentifierPathExpressionNode.identifiers[1] = parseYulIdentifier(lexer);
+                    }
+                    path->endToken = lexer->currentPosition - 1;
+                    SLL_QUEUE_PUSH(assignment->firstPath, lastPath, path);
+                }
+                if(acceptYulToken(lexer, YulTokenType_ColonEqual)) {
+                    assignment->value = allocateNode(parser);
+                    parseYulExpression(parser, assignment->value, lexer);
+                }
+            }
+        } break;
+        case YulTokenType_If: {
+            node->type = ASTNodeType_YulIfStatement;
+            ASTNodeYulIfStatement *ifStatement = &node->yulIfStatementNode;
+
+            ifStatement->expression = allocateNode(parser);
+            parseYulExpression(parser, ifStatement->expression, lexer);
+            ifStatement->body = allocateNode(parser);
+            parseYulStatement(parser, ifStatement->body, lexer);
+        } break;
+        case YulTokenType_For: {
+            node->type = ASTNodeType_YulForStatement;
+            ASTNodeYulForStatement *forStatement = &node->yulForStatementNode;
+
+            forStatement->variableDeclaration = allocateNode(parser);
+            forStatement->condition = allocateNode(parser);
+            forStatement->increment = allocateNode(parser);
+            forStatement->body = allocateNode(parser);
+
+            parseYulStatement(parser, forStatement->variableDeclaration, lexer);
+            parseYulExpression(parser, forStatement->condition, lexer);
+            parseYulStatement(parser, forStatement->increment, lexer);
+            parseYulStatement(parser, forStatement->body, lexer);
+        } break;
+        case YulTokenType_Function: {
+            node->type = ASTNodeType_YulFunctionDefinition;
+            ASTNodeYulFunctionDefinition *function = &node->yulFunctionDefinitionNode;
+
+            function->identifier = parseYulIdentifier(lexer);
+            function->parameters = (TokenIdList){0};
+            function->returnParameters = (TokenIdList){0};
+            expectYulToken(parser, lexer, YulTokenType_LParen);
             if(!acceptYulToken(lexer, YulTokenType_RParen)) {
                 do {
-                    ASTNodeLink *argument = structPush(parser->arena, ASTNodeLink);
-                    parseYulExpression(parser, &argument->node, lexer);
-                    SLL_QUEUE_PUSH(functionCall->arguments.head, functionCall->arguments.last, argument);
-                    functionCall->arguments.count += 1;
+                    TokenId identifier = parseYulIdentifier(lexer);
+                    assertError(identifier != INVALID_TOKEN_ID, parser,
+                                "Expected identifier in Yul function parameter list, received (%d)", peekYulToken(lexer));
+                    listPushTokenId(&function->parameters, identifier, parser->arena);
                 } while(acceptYulToken(lexer, YulTokenType_Comma));
                 expectYulToken(parser, lexer, YulTokenType_RParen);
             }
-        } else {
-            node->type = ASTNodeType_YulVariableAssignment;
-            ASTNodeYulVariableAssignment *assignment = &node->yulVariableAssignmentNode;
 
-            assignment->paths.count = 0;
-            ASTNodeLink *path = structPush(parser->arena, ASTNodeLink);
-            path->node.type = ASTNodeType_YulMemberAccessExpression;
-            path->node.startToken = lexer->currentPosition - 1;
-            path->node.yulIdentifierPathExpressionNode.count = 1;
-            path->node.yulIdentifierPathExpressionNode.identifiers[0] = identifier;
-            if(acceptYulToken(lexer, YulTokenType_Dot)) {
-                path->node.yulIdentifierPathExpressionNode.count++;
-                path->node.yulIdentifierPathExpressionNode.identifiers[1] = parseYulIdentifier(lexer);
+            if(acceptYulToken(lexer, YulTokenType_RightArrow)) {
+                do {
+                    TokenId identifier = parseYulIdentifier(lexer);
+                    assertError(identifier != INVALID_TOKEN_ID, parser,
+                                "Expected identifier in Yul function return parameter list, received (%d)", peekYulToken(lexer));
+                    listPushTokenId(&function->returnParameters, identifier, parser->arena);
+                } while(acceptYulToken(lexer, YulTokenType_Comma));
             }
-            path->node.endToken = lexer->currentPosition - 1;
-            SLL_QUEUE_PUSH(assignment->paths.head, assignment->paths.last, path);
-            assignment->paths.count += 1;
 
-            while(acceptYulToken(lexer, YulTokenType_Comma)) {
-                ASTNodeLink *path = structPush(parser->arena, ASTNodeLink);
-                path->node.type = ASTNodeType_YulMemberAccessExpression;
-                path->node.startToken = lexer->currentPosition;
-                path->node.yulIdentifierPathExpressionNode.count = 1;
-                path->node.yulIdentifierPathExpressionNode.identifiers[0] = parseYulIdentifier(lexer);
-                if(acceptYulToken(lexer, YulTokenType_Dot)) {
-                    path->node.yulIdentifierPathExpressionNode.count++;
-                    path->node.yulIdentifierPathExpressionNode.identifiers[1] = parseYulIdentifier(lexer);
-                }
-                path->node.endToken = lexer->currentPosition - 1;
-                SLL_QUEUE_PUSH(assignment->paths.head, assignment->paths.last, path);
-                assignment->paths.count += 1;
+            function->body = allocateNode(parser);
+            parseYulStatement(parser, function->body, lexer);
+        } break;
+        case YulTokenType_Switch: {
+            node->type = ASTNodeType_YulSwitchStatement;
+            ASTNodeYulSwitchStatement *switchStatement = &node->yulSwitchStatementNode;
+
+            switchStatement->expression = allocateNode(parser);
+            parseYulExpression(parser, switchStatement->expression, lexer);
+
+            switchStatement->firstCase = 0x0;
+            switchStatement->defaultBlock = 0x0;
+            ASTNode *lastCase = 0x0;
+            while(acceptYulToken(lexer, YulTokenType_Case)) {
+                ASTNode *c = allocateNode(parser);
+                c->type = ASTNodeType_YulCaseStatement;
+                c->startToken = lexer->currentPosition - 1;
+
+                c->yulCaseNode.literal = allocateNode(parser);
+                c->yulCaseNode.block = allocateNode(parser);
+
+                parseYulExpression(parser, c->yulCaseNode.literal, lexer);
+                assertError(c->yulCaseNode.literal->type == ASTNodeType_YulNumberLitExpression |
+                            c->yulCaseNode.literal->type == ASTNodeType_YulStringLitExpression |
+                            c->yulCaseNode.literal->type == ASTNodeType_YulHexNumberLitExpression |
+                            c->yulCaseNode.literal->type == ASTNodeType_YulBoolLitExpression |
+                            c->yulCaseNode.literal->type == ASTNodeType_YulHexStringLitExpression,
+                            parser, "Switch case requires a literal");
+                parseYulStatement(parser, c->yulCaseNode.block, lexer);
+
+                c->endToken = lexer->currentPosition - 1;
+                SLL_QUEUE_PUSH(switchStatement->firstCase, lastCase, c);
             }
-            if(acceptYulToken(lexer, YulTokenType_ColonEqual)) {
-                assignment->value = structPush(parser->arena, ASTNode);
-                parseYulExpression(parser, assignment->value, lexer);
+
+            bool defaultRequired = switchStatement->firstCase == 0;
+            bool hasDefault = acceptYulToken(lexer, YulTokenType_Default);
+
+            if(hasDefault) {
+                ASTNode *defaultBlock = allocateNode(parser);
+                switchStatement->defaultBlock = defaultBlock;
+                defaultBlock->type = ASTNodeType_YulCaseStatement;
+                defaultBlock->startToken = lexer->currentPosition - 1;
+                defaultBlock->yulCaseNode.literal = 0x0;
+                defaultBlock->yulCaseNode.block = allocateNode(parser);
+
+                parseYulStatement(parser, defaultBlock->yulCaseNode.block, lexer);
+
+                defaultBlock->endToken = lexer->currentPosition - 1;
             }
-        }
-    } else if(acceptYulToken(lexer, YulTokenType_If)) {
-        node->type = ASTNodeType_YulIfStatement;
-        ASTNodeYulIfStatement *ifStatement = &node->yulIfStatementNode;
 
-        ifStatement->expression = structPush(parser->arena, ASTNode);
-        parseYulExpression(parser, ifStatement->expression, lexer);
-        ifStatement->body = structPush(parser->arena, ASTNode);
-        parseYulStatement(parser, ifStatement->body, lexer);
-    } else if(acceptYulToken(lexer, YulTokenType_For)) {
-        node->type = ASTNodeType_YulForStatement;
-        ASTNodeYulForStatement *forStatement = &node->yulForStatementNode;
-
-        forStatement->variableDeclaration = structPush(parser->arena, ASTNode);
-        forStatement->condition = structPush(parser->arena, ASTNode);
-        forStatement->increment = structPush(parser->arena, ASTNode);
-        forStatement->body = structPush(parser->arena, ASTNode);
-
-        parseYulStatement(parser, forStatement->variableDeclaration, lexer);
-        parseYulExpression(parser, forStatement->condition, lexer);
-        parseYulStatement(parser, forStatement->increment, lexer);
-        parseYulStatement(parser, forStatement->body, lexer);
-    } else if(acceptYulToken(lexer, YulTokenType_Function)) {
-        node->type = ASTNodeType_YulFunctionDefinition;
-        ASTNodeYulFunctionDefinition *function = &node->yulFunctionDefinitionNode;
-
-        function->identifier = parseYulIdentifier(lexer);
-        expectYulToken(parser, lexer, YulTokenType_LParen);
-        if(!acceptYulToken(lexer, YulTokenType_RParen)) {
-            do {
-                TokenId identifier = parseYulIdentifier(lexer);
-                assertError(identifier != INVALID_TOKEN_ID, parser,
-                            "Expected identifier in Yul function parameter list, received (%S)", peekYulToken(lexer).string);
-                listPushTokenId(&function->parameters, identifier, parser->arena);
-            } while(acceptYulToken(lexer, YulTokenType_Comma));
-            expectYulToken(parser, lexer, YulTokenType_RParen);
-        }
-
-        if(acceptYulToken(lexer, YulTokenType_RightArrow)) {
-            do {
-                TokenId identifier = parseYulIdentifier(lexer);
-                assertError(identifier != INVALID_TOKEN_ID, parser,
-                            "Expected identifier in Yul function return parameter list, received (%S)", peekYulToken(lexer).string);
-                listPushTokenId(&function->returnParameters, identifier, parser->arena);
-            } while(acceptYulToken(lexer, YulTokenType_Comma));
-        }
-
-        function->body = structPush(parser->arena, ASTNode);
-        parseYulStatement(parser, function->body, lexer);
-    } else if(acceptYulToken(lexer, YulTokenType_Switch)) {
-        node->type = ASTNodeType_YulSwitchStatement;
-        ASTNodeYulSwitchStatement *switchStatement = &node->yulSwitchStatementNode;
-
-        switchStatement->expression = structPush(parser->arena, ASTNode);
-        parseYulExpression(parser, switchStatement->expression, lexer);
-
-        switchStatement->cases.count = 0;
-        while(acceptYulToken(lexer, YulTokenType_Case)) {
-            ASTNodeLink *caseLink = structPush(parser->arena, ASTNodeLink);
-            ASTNode *c = &caseLink->node;
-            c->type = ASTNodeType_YulCaseStatement;
-            c->startToken = lexer->currentPosition - 1;
-
-            c->yulCaseNode.literal = structPush(parser->arena, ASTNode);
-            c->yulCaseNode.block = structPush(parser->arena, ASTNode);
-
-            parseYulExpression(parser, c->yulCaseNode.literal, lexer);
-            assertError(c->yulCaseNode.literal->type == ASTNodeType_YulNumberLitExpression |
-                        c->yulCaseNode.literal->type == ASTNodeType_YulStringLitExpression |
-                        c->yulCaseNode.literal->type == ASTNodeType_YulHexNumberLitExpression |
-                        c->yulCaseNode.literal->type == ASTNodeType_YulBoolLitExpression |
-                        c->yulCaseNode.literal->type == ASTNodeType_YulHexStringLitExpression,
-                        parser, "Switch case requires a literal");
-            parseYulStatement(parser, c->yulCaseNode.block, lexer);
-
-            c->endToken = lexer->currentPosition - 1;
-            SLL_QUEUE_PUSH(switchStatement->cases.head, switchStatement->cases.last, caseLink);
-            switchStatement->cases.count += 1;
-        }
-
-        bool defaultRequired = switchStatement->cases.count == 0;
-        bool hasDefault = acceptYulToken(lexer, YulTokenType_Default);
-
-        if(hasDefault) {
-            ASTNode *defaultBlock = structPush(parser->arena, ASTNode);
-            switchStatement->defaultBlock = defaultBlock;
-            defaultBlock->type = ASTNodeType_YulCaseStatement;
-            defaultBlock->startToken = lexer->currentPosition - 1;
-            defaultBlock->yulCaseNode.literal = 0x0;
-            defaultBlock->yulCaseNode.block = structPush(parser->arena, ASTNode);
-
-            parseYulStatement(parser, defaultBlock->yulCaseNode.block, lexer);
-
-            defaultBlock->endToken = lexer->currentPosition - 1;
-        }
-
-        if(defaultRequired && !hasDefault) {
-            reportError(parser, "Switch statement requires a default case");
-        }
-    } else if(acceptYulToken(lexer, YulTokenType_Leave)) {
-        node->type = ASTNodeType_YulLeaveStatement;
-    } else if(acceptYulToken(lexer, YulTokenType_Break)) {
-        node->type = ASTNodeType_YulBreakStatement;
-    } else if(acceptYulToken(lexer, YulTokenType_Continue)) {
-        node->type = ASTNodeType_YulContinueStatement;
-    } else if(acceptYulToken(lexer, YulTokenType_Comment)) {
-        return false;
-    } else {
-        reportError(parser, "Unhandeled Yul statement for token - %S", peekYulToken(lexer).string);
+            if(defaultRequired && !hasDefault) {
+                reportError(parser, "Switch statement requires a default case");
+            }
+        } break;
+        case YulTokenType_Leave: {
+            node->type = ASTNodeType_YulLeaveStatement;
+        } break;
+        case YulTokenType_Break: {
+            node->type = ASTNodeType_YulBreakStatement;
+        } break;
+        case YulTokenType_Continue: {
+            node->type = ASTNodeType_YulContinueStatement;
+        } break;
+        default: {
+            reportError(parser, "Unhandeled Yul statement for token - %d", peekYulLastToken(lexer));
+        } break;
     }
 
     node->endToken = lexer->currentPosition - 1;
-
-    return true;
 }
 
-static bool
+static void
 parseYulBlock(Parser *parser, ASTNode *node) {
     YulLexer lexer = createYulLexer(parser->tokens, parser->tokenCount, parser->current);
-    bool result = parseYulStatement(parser, node, &lexer);
+    parseYulStatement(parser, node, &lexer);
 
     parser->current = lexer.currentPosition;
-    return result;
 }
 
-static bool
+static void
 parseStatement(Parser *parser, ASTNode *node) {
-    if(acceptToken(parser, TokenType_Return)) {
-        node->startToken = parser->current - 1;
-        ASTNode *returnStatement = node;
-        returnStatement->type = ASTNodeType_ReturnStatement;
-        returnStatement->returnStatementNode.expression = 0x0;
+    switch(advanceToken(parser)) {
+        case TokenType_Return: {
+            node->startToken = parser->current - 1;
+            ASTNode *returnStatement = node;
+            returnStatement->type = ASTNodeType_ReturnStatement;
+            returnStatement->returnStatementNode.expression = 0x0;
 
-        if(!acceptToken(parser, TokenType_Semicolon)) {
-            returnStatement->returnStatementNode.expression = structPush(parser->arena, ASTNode);
-            parseExpression(parser, returnStatement->returnStatementNode.expression);
-            expectToken(parser, TokenType_Semicolon);
-        }
-        node->endToken = parser->current - 1;
-    } else if(acceptToken(parser, TokenType_If)) {
-        node->startToken = parser->current - 1;
-        node->type = ASTNodeType_IfStatement;
-        ASTNodeIfStatement *ifStatement = &node->ifStatementNode;
-        ifStatement->conditionExpression = structPush(parser->arena, ASTNode);
-
-        expectToken(parser, TokenType_LParen);
-        parseExpression(parser, ifStatement->conditionExpression);
-        expectToken(parser, TokenType_RParen);
-
-        ifStatement->trueStatement = structPush(parser->arena, ASTNode);
-        parseStatement(parser, ifStatement->trueStatement);
-
-        if(acceptToken(parser, TokenType_Else)) {
-            ifStatement->falseStatement = structPush(parser->arena, ASTNode);
-            parseStatement(parser, ifStatement->falseStatement);
-        }
-        node->endToken = parser->current - 1;
-    } else if(acceptToken(parser, TokenType_LBrace)) {
-        node->type = ASTNodeType_BlockStatement;
-        node->startToken = parser->current - 1;
-
-        while(!acceptToken(parser, TokenType_RBrace)) {
-            ASTNodeLink *statement = structPush(parser->arena, ASTNodeLink);
-            if(!parseStatement(parser, &statement->node)) {
-                continue;
+            if(!acceptToken(parser, TokenType_Semicolon)) {
+                returnStatement->returnStatementNode.expression = allocateNode(parser);
+                parseExpression(parser, returnStatement->returnStatementNode.expression);
+                expectToken(parser, TokenType_Semicolon);
             }
+            node->endToken = parser->current - 1;
+        } break;
+        case TokenType_If: {
+            node->startToken = parser->current - 1;
+            node->type = ASTNodeType_IfStatement;
+            ASTNodeIfStatement *ifStatement = &node->ifStatementNode;
+            ifStatement->conditionExpression = allocateNode(parser);
 
-            SLL_QUEUE_PUSH(node->blockStatementNode.statements.head, node->blockStatementNode.statements.last, statement);
-            node->blockStatementNode.statements.count += 1;
-        }
-        node->endToken = parser->current - 1;
-    } else if(acceptToken(parser, TokenType_Unchecked)) {
-        node->type = ASTNodeType_UncheckedBlockStatement;
-        node->startToken = parser->current - 1;
-        ASTNodeUncheckedBlockStatement *statement = &node->uncheckedBlockStatementNode;
-        statement->block = structPush(parser->arena, ASTNode);
-        parseStatement(parser, statement->block);
-        assertError(statement->block->type == ASTNodeType_BlockStatement, parser, "A block statement must follow the unchecked keyword");
-        node->endToken = parser->current - 1;
-    } else if(acceptToken(parser, TokenType_While)) {
-        node->type = ASTNodeType_WhileStatement;
-        node->startToken = parser->current - 1;
-        ASTNodeWhileStatement *statement = &node->whileStatementNode;
+            expectToken(parser, TokenType_LParen);
+            parseExpression(parser, ifStatement->conditionExpression);
+            expectToken(parser, TokenType_RParen);
 
-        expectToken(parser, TokenType_LParen);
-        statement->expression = structPush(parser->arena, ASTNode);
-        parseExpression(parser, statement->expression);
-        expectToken(parser, TokenType_RParen);
+            ifStatement->trueStatement = allocateNode(parser);
+            parseStatement(parser, ifStatement->trueStatement);
 
-        statement->body = structPush(parser->arena, ASTNode);
-        parseStatement(parser, statement->body);
-        node->endToken = parser->current - 1;
-    } else if(acceptToken(parser, TokenType_Do)) {
-        node->type = ASTNodeType_DoWhileStatement;
-        node->startToken = parser->current - 1;
-        ASTNodeWhileStatement *statement = &node->doWhileStatementNode;
+            ifStatement->falseStatement = 0x0;
+            if(acceptToken(parser, TokenType_Else)) {
+                ifStatement->falseStatement = allocateNode(parser);
+                parseStatement(parser, ifStatement->falseStatement);
+            }
+            node->endToken = parser->current - 1;
+        } break;
+        case TokenType_LBrace: {
+            node->type = ASTNodeType_BlockStatement;
+            node->startToken = parser->current - 1;
+            node->blockStatementNode.firstStatement = 0x0;
 
-        statement->body = structPush(parser->arena, ASTNode);
-        parseStatement(parser, statement->body);
+            ASTNode *lastStatement = 0x0;
+            while(!acceptToken(parser, TokenType_RBrace)) {
+                ASTNode *statement = allocateNode(parser);
+                parseStatement(parser, statement);
 
-        expectToken(parser, TokenType_While);
-        expectToken(parser, TokenType_LParen);
-        statement->expression = structPush(parser->arena, ASTNode);
-        parseExpression(parser, statement->expression);
-        expectToken(parser, TokenType_RParen);
-        expectToken(parser, TokenType_Semicolon);
-        node->endToken = parser->current - 1;
-    } else if(acceptToken(parser, TokenType_For)) {
-        node->type = ASTNodeType_ForStatement;
-        node->startToken = parser->current - 1;
-        ASTNodeForStatement *statement = &node->forStatementNode;
+                SLL_QUEUE_PUSH(node->blockStatementNode.firstStatement, lastStatement, statement);
+            }
+            node->endToken = parser->current - 1;
+        } break;
+        case TokenType_Unchecked: {
+            node->type = ASTNodeType_UncheckedBlockStatement;
+            node->startToken = parser->current - 1;
+            ASTNodeUncheckedBlockStatement *statement = &node->uncheckedBlockStatementNode;
+            statement->block = allocateNode(parser);
+            parseStatement(parser, statement->block);
+            assertError(statement->block->type == ASTNodeType_BlockStatement, parser, "A block statement must follow the unchecked keyword");
+            node->endToken = parser->current - 1;
+        } break;
+        case TokenType_While: {
+            node->type = ASTNodeType_WhileStatement;
+            node->startToken = parser->current - 1;
+            ASTNodeWhileStatement *statement = &node->whileStatementNode;
 
-        expectToken(parser, TokenType_LParen);
+            expectToken(parser, TokenType_LParen);
+            statement->expression = allocateNode(parser);
+            parseExpression(parser, statement->expression);
+            expectToken(parser, TokenType_RParen);
 
-        statement->variableStatement = 0x0;
-        if(!acceptToken(parser, TokenType_Semicolon)) {
-            statement->variableStatement = structPush(parser->arena, ASTNode);
-            parseStatement(parser, statement->variableStatement);
-            assertError(statement->variableStatement->type == ASTNodeType_ExpressionStatement ||
-                        statement->variableStatement->type == ASTNodeType_VariableDeclarationStatement ||
-                        statement->variableStatement->type == ASTNodeType_VariableDeclarationTupleStatement,
-                        parser, "Expected variable declaration or expression statement in for loop initializer");
-        }
+            statement->body = allocateNode(parser);
+            parseStatement(parser, statement->body);
+            node->endToken = parser->current - 1;
+        } break;
+        case TokenType_Do: {
+            node->type = ASTNodeType_DoWhileStatement;
+            node->startToken = parser->current - 1;
+            ASTNodeWhileStatement *statement = &node->doWhileStatementNode;
 
-        statement->conditionExpression = 0x0;
-        if(!acceptToken(parser, TokenType_Semicolon)) {
-            statement->conditionExpression = structPush(parser->arena, ASTNode);
-            parseExpression(parser, statement->conditionExpression);
+            statement->body = allocateNode(parser);
+            parseStatement(parser, statement->body);
+
+            expectToken(parser, TokenType_While);
+            expectToken(parser, TokenType_LParen);
+            statement->expression = allocateNode(parser);
+            parseExpression(parser, statement->expression);
+            expectToken(parser, TokenType_RParen);
             expectToken(parser, TokenType_Semicolon);
-        }
+            node->endToken = parser->current - 1;
+        } break;
+        case TokenType_For: {
+            node->type = ASTNodeType_ForStatement;
+            node->startToken = parser->current - 1;
+            ASTNodeForStatement *statement = &node->forStatementNode;
 
-        statement->incrementExpression = 0x0;
-        if(!acceptToken(parser, TokenType_RParen)) {
-            statement->incrementExpression = structPush(parser->arena, ASTNode);
-            parseExpression(parser, statement->incrementExpression);
-            acceptToken(parser, TokenType_RParen);
-        }
-
-        statement->body = structPush(parser->arena, ASTNode);
-        parseStatement(parser, statement->body);
-        node->endToken = parser->current - 1;
-    } else if(acceptToken(parser, TokenType_Revert)) {
-        node->type = ASTNodeType_RevertStatement;
-        node->startToken = parser->current - 1;
-        ASTNodeRevertStatement *statement = &node->revertStatementNode;
-
-        statement->expression = structPush(parser->arena, ASTNode);
-        parseExpression(parser, statement->expression);
-        expectToken(parser, TokenType_Semicolon);
-        node->endToken = parser->current - 1;
-    } else if(acceptToken(parser, TokenType_Break)) {
-        node->type = ASTNodeType_BreakStatement;
-        node->startToken = parser->current - 1;
-        expectToken(parser, TokenType_Semicolon);
-        node->endToken = parser->current - 1;
-    } else if(acceptToken(parser, TokenType_Continue)) {
-        node->type = ASTNodeType_ContinueStatement;
-        node->startToken = parser->current - 1;
-        expectToken(parser, TokenType_Semicolon);
-        node->endToken = parser->current - 1;
-    } else if(acceptToken(parser, TokenType_Emit)) {
-        node->type = ASTNodeType_EmitStatement;
-        node->startToken = parser->current - 1;
-        node->emitStatementNode.expression = structPush(parser->arena, ASTNode);
-        parseExpression(parser, node->emitStatementNode.expression);
-        assertError(node->emitStatementNode.expression->type == ASTNodeType_FunctionCallExpression,
-                    parser, "Expected function call expression after emit keyword");
-        expectToken(parser, TokenType_Semicolon);
-        node->endToken = parser->current - 1;
-    } else if(acceptToken(parser, TokenType_Try)) {
-        node->type = ASTNodeType_TryStatement;
-        node->startToken = parser->current - 1;
-        ASTNodeTryStatement *statement = &node->tryStatementNode;
-
-        statement->expression = structPush(parser->arena, ASTNode);
-        parseExpression(parser, statement->expression);
-
-        statement->returnParameters.count = -1;
-        if(acceptToken(parser, TokenType_Returns)) {
-            statement->returnParameters.count = 0;
             expectToken(parser, TokenType_LParen);
 
-            parseFunctionParameters(parser, &statement->returnParameters);
-            assertError(statement->returnParameters.count > 0, parser, "Returns parameters must be specified");
-            expectToken(parser, TokenType_RParen);
-        }
+            statement->variableStatement = 0x0;
+            if(!acceptToken(parser, TokenType_Semicolon)) {
+                statement->variableStatement = allocateNode(parser);
+                parseStatement(parser, statement->variableStatement);
+                assertError(statement->variableStatement->type == ASTNodeType_ExpressionStatement ||
+                            statement->variableStatement->type == ASTNodeType_VariableDeclarationStatement ||
+                            statement->variableStatement->type == ASTNodeType_VariableDeclarationTupleStatement,
+                            parser, "Expected variable declaration or expression statement in for loop initializer");
+            }
 
-        statement->body = structPush(parser->arena, ASTNode);
-        parseStatement(parser, statement->body);
+            statement->conditionExpression = 0x0;
+            if(!acceptToken(parser, TokenType_Semicolon)) {
+                statement->conditionExpression = allocateNode(parser);
+                parseExpression(parser, statement->conditionExpression);
+                expectToken(parser, TokenType_Semicolon);
+            }
 
-        while(acceptToken(parser, TokenType_Catch)) {
-            ASTNodeLink *catchLink = structPush(parser->arena, ASTNodeLink);
-            catchLink->node.type = ASTNodeType_CatchStatement;
-            catchLink->node.startToken = parser->current - 1;
-            ASTNodeCatchStatement *catchStatement = &catchLink->node.catchStatementNode;
+            statement->incrementExpression = 0x0;
+            if(!acceptToken(parser, TokenType_RParen)) {
+                statement->incrementExpression = allocateNode(parser);
+                parseExpression(parser, statement->incrementExpression);
+                acceptToken(parser, TokenType_RParen);
+            }
 
-            catchStatement->identifier = INVALID_TOKEN_ID;
-            catchStatement->parameters.count = -1;
+            statement->body = allocateNode(parser);
+            parseStatement(parser, statement->body);
+            node->endToken = parser->current - 1;
+        } break;
+        case TokenType_Revert: {
+            node->type = ASTNodeType_RevertStatement;
+            node->startToken = parser->current - 1;
+            ASTNodeRevertStatement *statement = &node->revertStatementNode;
 
-            if(!acceptToken(parser, TokenType_LBrace)) {
-                if(!acceptToken(parser, TokenType_LParen)) {
-                    catchStatement->identifier = parseIdentifier(parser);
-                    expectToken(parser, TokenType_LParen);
+            statement->expression = allocateNode(parser);
+            parseExpression(parser, statement->expression);
+            expectToken(parser, TokenType_Semicolon);
+            node->endToken = parser->current - 1;
+        } break;
+        case TokenType_Break: {
+            node->type = ASTNodeType_BreakStatement;
+            node->startToken = parser->current - 1;
+            expectToken(parser, TokenType_Semicolon);
+            node->endToken = parser->current - 1;
+        } break;
+        case TokenType_Continue: {
+            node->type = ASTNodeType_ContinueStatement;
+            node->startToken = parser->current - 1;
+            expectToken(parser, TokenType_Semicolon);
+            node->endToken = parser->current - 1;
+        } break;
+        case TokenType_Emit: {
+            node->type = ASTNodeType_EmitStatement;
+            node->startToken = parser->current - 1;
+            node->emitStatementNode.expression = allocateNode(parser);
+            parseExpression(parser, node->emitStatementNode.expression);
+            assertError(node->emitStatementNode.expression->type == ASTNodeType_FunctionCallExpression,
+                        parser, "Expected function call expression after emit keyword");
+            expectToken(parser, TokenType_Semicolon);
+            node->endToken = parser->current - 1;
+        } break;
+        case TokenType_Try: {
+            node->type = ASTNodeType_TryStatement;
+            node->startToken = parser->current - 1;
+            ASTNodeTryStatement *statement = &node->tryStatementNode;
+
+            statement->expression = allocateNode(parser);
+            parseExpression(parser, statement->expression);
+
+            statement->firstReturnParameter = MISSING_ELEMENT;
+            if(acceptToken(parser, TokenType_Returns)) {
+                statement->firstReturnParameter = 0x0;
+                expectToken(parser, TokenType_LParen);
+
+                ASTNode *lastReturnParameter = 0x0;
+                parseFunctionParameters(parser, &statement->firstReturnParameter, &lastReturnParameter);
+                expectToken(parser, TokenType_RParen);
+            }
+
+            statement->body = allocateNode(parser);
+            parseStatement(parser, statement->body);
+
+            statement->firstCatch = 0x0;
+            ASTNode *lastCatch = 0x0;
+            ASTNode *lastParameter = 0x0;
+            while(acceptToken(parser, TokenType_Catch)) {
+                ASTNode *catch = allocateNode(parser);
+                catch->type = ASTNodeType_CatchStatement;
+                catch->startToken = parser->current - 1;
+                ASTNodeCatchStatement *catchStatement = &catch->catchStatementNode;
+
+                catchStatement->identifier = INVALID_TOKEN_ID;
+                catchStatement->firstParameter = MISSING_ELEMENT;
+
+                if(!acceptToken(parser, TokenType_LBrace)) {
+                    catchStatement->firstParameter = 0x0;
+                    if(!acceptToken(parser, TokenType_LParen)) {
+                        catchStatement->identifier = parseIdentifier(parser);
+                        expectToken(parser, TokenType_LParen);
+                    }
+
+                    parseFunctionParameters(parser, &catchStatement->firstParameter, &lastParameter);
+                    expectToken(parser, TokenType_RParen);
+                } else {
+                    parser->current -= 1;
                 }
 
-                catchStatement->parameters.count = 0;
-                parseFunctionParameters(parser, &catchStatement->parameters);
-                assertError(catchStatement->parameters.count > 0, parser, "Catch parameters must be specified");
+                catchStatement->body = allocateNode(parser);
+                parseStatement(parser, catchStatement->body);
+                catch->endToken = parser->current - 1;
+
+                SLL_QUEUE_PUSH(statement->firstCatch, lastCatch, catch);
+            }
+            node->endToken = parser->current - 1;
+        } break;
+        case TokenType_Assembly: {
+            node->type = ASTNodeType_AssemblyStatement;
+            node->startToken = parser->current - 1;
+            ASTNodeAssemblyStatement *statement = &node->assemblyStatementNode;
+            statement->isEVMAsm = 0;
+            statement->flags = (TokenIdList){0};
+            if(acceptToken(parser, TokenType_StringLit)) {
+                statement->isEVMAsm = stringMatch(peekLastTokenString(parser), LIT_TO_STR("evmasm"));
+                if(!statement->isEVMAsm) {
+                    reportError(parser, "Expected (\"evmasm\") as string literal, but got (\"%S\")", peekLastTokenString(parser));
+                }
+            }
+
+            if(acceptToken(parser, TokenType_LParen)) {
+                do {
+                    expectToken(parser, TokenType_StringLit);
+                    listPushTokenId(&statement->flags, peekLastTokenId(parser), parser->arena);
+                } while(acceptToken(parser, TokenType_Comma));
                 expectToken(parser, TokenType_RParen);
+            }
+
+            statement->body = allocateNode(parser);
+            parseYulBlock(parser, statement->body);
+            node->endToken = parser->current - 1;
+        } break;
+        default: {
+            // Not a statement keyword - rewind and re-parse from the first token.
+            parser->current -= 1;
+
+            u32 startToken = parser->current;
+            if(tryParseVariableDeclaration(parser, node)) {
+                ASTNode *varDeclNode = allocateNode(parser);
+                node->endToken = parser->current - 1;
+                *varDeclNode = *node;
+
+                node->startToken = startToken;
+                node->type = ASTNodeType_VariableDeclarationStatement;
+                ASTNodeVariableDeclarationStatement *statement = &node->variableDeclarationStatementNode;
+                statement->variableDeclaration = varDeclNode;
+
+                statement->initialValue = 0x0;
+                if(acceptToken(parser, TokenType_Equal)) {
+                    statement->initialValue = allocateNode(parser);
+                    parseExpression(parser, statement->initialValue);
+                }
+
+                expectToken(parser, TokenType_Semicolon);
+                node->endToken = parser->current - 1;
+            } else if(tryParseVariableDeclarationTuple(parser, node)) {
+                node->startToken = startToken;
+                expectToken(parser, TokenType_Semicolon);
+                node->endToken = parser->current - 1;
             } else {
-                parser->current -= 1;
+                node->startToken = parser->current;
+                node->type = ASTNodeType_ExpressionStatement;
+                node->expressionStatementNode.expression = allocateNode(parser);
+
+                parseExpression(parser, node->expressionStatementNode.expression);
+                expectToken(parser, TokenType_Semicolon);
+                node->endToken = parser->current - 1;
             }
-
-            catchStatement->body = structPush(parser->arena, ASTNode);
-            parseStatement(parser, catchStatement->body);
-            catchLink->node.endToken = parser->current - 1;
-
-            SLL_QUEUE_PUSH(statement->catches.head, statement->catches.last, catchLink);
-            statement->catches.count += 1;
-        }
-        node->endToken = parser->current - 1;
-    } else if(acceptToken(parser, TokenType_Assembly)) {
-        node->type = ASTNodeType_AssemblyStatement;
-        node->startToken = parser->current - 1;
-        ASTNodeAssemblyStatement *statement = &node->assemblyStatementNode;
-        if(acceptToken(parser, TokenType_StringLit)) {
-            statement->isEVMAsm = stringMatch(peekLastTokenString(parser), LIT_TO_STR("evmasm"));
-            if(!statement->isEVMAsm) {
-                reportError(parser, "Expected (\"evmasm\") as string literal, but got (\"%S\")", peekLastTokenString(parser));
-            }
-        }
-
-        if(acceptToken(parser, TokenType_LParen)) {
-            do {
-                expectToken(parser, TokenType_StringLit);
-                listPushTokenId(&statement->flags, peekLastTokenId(parser), parser->arena);
-            } while(acceptToken(parser, TokenType_Comma));
-            expectToken(parser, TokenType_RParen);
-        }
-
-        statement->body = structPush(parser->arena, ASTNode);
-        parseYulBlock(parser, statement->body);
-        node->endToken = parser->current - 1;
-    } else if(acceptToken(parser, TokenType_Comment)) {
-        return false;
-    } else {
-        u32 startToken = parser->current;
-        if(tryParseVariableDeclaration(parser, node)) {
-            ASTNode *varDeclNode = structPush(parser->arena, ASTNode);
-            node->endToken = parser->current - 1;
-            *varDeclNode = *node;
-
-            node->startToken = startToken;
-            node->type = ASTNodeType_VariableDeclarationStatement;
-            ASTNodeVariableDeclarationStatement *statement = &node->variableDeclarationStatementNode;
-            statement->variableDeclaration = varDeclNode;
-
-            statement->initialValue = 0x0;
-            if(acceptToken(parser, TokenType_Equal)) {
-                statement->initialValue = structPush(parser->arena, ASTNode);
-                parseExpression(parser, statement->initialValue);
-            }
-
-            expectToken(parser, TokenType_Semicolon);
-            node->endToken = parser->current - 1;
-        } else if(tryParseVariableDeclarationTuple(parser, node)) {
-            node->startToken = startToken;
-            expectToken(parser, TokenType_Semicolon);
-            node->endToken = parser->current - 1;
-        } else {
-            node->startToken = parser->current;
-            node->type = ASTNodeType_ExpressionStatement;
-            node->expressionStatementNode.expression = structPush(parser->arena, ASTNode);
-
-            parseExpression(parser, node->expressionStatementNode.expression);
-            expectToken(parser, TokenType_Semicolon);
-            node->endToken = parser->current - 1;
-        }
+        } break;
     }
-
-    return true;
 }
 
-static bool
+static void
 parseBlock(Parser *parser, ASTNode *node) {
     return parseStatement(parser, node);
 }
 
-static bool
+static void
 parseConstVariable(Parser *parser, ASTNode *node, ASTNode *type) {
     node->type = ASTNodeType_ConstVariable;
     node->startToken = parser->current - 1;
@@ -2336,25 +2316,25 @@ parseConstVariable(Parser *parser, ASTNode *node, ASTNode *type) {
 
     expectToken(parser, TokenType_Equal);
 
-    constVariable->expression = structPush(parser->arena, ASTNode);
+    constVariable->expression = allocateNode(parser);
     parseExpression(parser, constVariable->expression);
 
     expectToken(parser, TokenType_Semicolon);
     node->endToken = parser->current - 1;
-    return true;
 }
 
 static void
-parseOverrideSpecifierArgs(Parser *parser, ASTNodeList *list) {
+parseOverrideSpecifierArgs(Parser *parser, ASTNode **first) {
+    *first = 0x0;
+    ASTNode *last = 0x0;
     if(acceptToken(parser, TokenType_LParen)) {
         do {
-            ASTNodeLink *argument = structPush(parser->arena, ASTNodeLink);
-            parseType(parser, &argument->node);
-            assertError(argument->node.type == ASTNodeType_IdentifierPath,
+            ASTNode *argument = allocateNode(parser);
+            parseType(parser, argument);
+            assertError(argument->type == ASTNodeType_IdentifierPath,
                         parser, "Expected identifier path in override specifier arguments");
 
-            SLL_QUEUE_PUSH(list->head, list->last, argument);
-            list->count += 1;
+            SLL_QUEUE_PUSH(*first, last, argument);
         } while(acceptToken(parser, TokenType_Comma));
 
         expectToken(parser, TokenType_RParen);
@@ -2368,36 +2348,38 @@ tryParseStateVariableDeclaration(Parser *parser, ASTNode *node) {
     node->type = ASTNodeType_StateVariableDeclaration;
     ASTNodeConstVariable *decl = &node->constVariableNode;
 
-    decl->type = structPush(parser->arena, ASTNode);
+    decl->type = allocateNode(parser);
     if(!parseType(parser, decl->type)) {
         setCurrentParserPosition(parser, startPosition);
         return false;
     }
 
-    decl->visibility = 0;
+    decl->visibility = INVALID_TOKEN_ID;
+    decl->mutability = INVALID_TOKEN_ID;
+    decl->override = INVALID_TOKEN_ID;
     for(;;) {
         if (acceptToken(parser, TokenType_Internal)) {
-            assertError(decl->visibility == 0, parser, "Visibility modifier already set");
-            decl->visibility = 3;
+            assertError(decl->visibility == INVALID_TOKEN_ID, parser, "Visibility modifier already set");
+            decl->visibility = peekLastTokenId(parser);
         } else if (acceptToken(parser, TokenType_Private)) {
-            assertError(decl->visibility == 0, parser, "Visibility modifier already set");
-            decl->visibility = 2;
+            assertError(decl->visibility == INVALID_TOKEN_ID, parser, "Visibility modifier already set");
+            decl->visibility = peekLastTokenId(parser);
         } else if (acceptToken(parser, TokenType_Public)) {
-            assertError(decl->visibility == 0, parser, "Visibility modifier already set");
-            decl->visibility = 1;
+            assertError(decl->visibility == INVALID_TOKEN_ID, parser, "Visibility modifier already set");
+            decl->visibility = peekLastTokenId(parser);
         } else if(acceptToken(parser, TokenType_Constant)) {
-            assertError(decl->mutability == 0, parser, "Mutability modifier already set");
-            decl->mutability = 1;
+            assertError(decl->mutability == INVALID_TOKEN_ID, parser, "Mutability modifier already set");
+            decl->mutability = peekLastTokenId(parser);
         } else if(acceptToken(parser, TokenType_Immutable)) {
-            assertError(decl->mutability == 0, parser, "Mutability modifier already set");
-            decl->mutability = 2;
+            assertError(decl->mutability == INVALID_TOKEN_ID, parser, "Mutability modifier already set");
+            decl->mutability = peekLastTokenId(parser);
         } else if(acceptToken(parser, TokenType_Transient)) {
-            assertError(decl->mutability == 0, parser, "Mutability modifier already set");
-            decl->mutability = 3;
+            assertError(decl->mutability == INVALID_TOKEN_ID, parser, "Mutability modifier already set");
+            decl->mutability = peekLastTokenId(parser);
         } else if(acceptToken(parser, TokenType_Override)) {
-            assertError(decl->override == 0, parser, "Override modifier already set");
-            decl->override = 1;
-            parseOverrideSpecifierArgs(parser, &decl->overrides);
+            assertError(decl->override == INVALID_TOKEN_ID, parser, "Override modifier already set");
+            decl->override = peekLastTokenId(parser);
+            parseOverrideSpecifierArgs(parser, &decl->firstOverride);
         } else {
             break;
         }
@@ -2409,8 +2391,9 @@ tryParseStateVariableDeclaration(Parser *parser, ASTNode *node) {
         return false;
     }
 
+    decl->expression = 0x0;
     if(acceptToken(parser, TokenType_Equal)) {
-        decl->expression = structPush(parser->arena, ASTNode);
+        decl->expression = allocateNode(parser);
         parseExpression(parser, decl->expression);
     }
 
@@ -2420,27 +2403,29 @@ tryParseStateVariableDeclaration(Parser *parser, ASTNode *node) {
     }
 
     node->endToken = parser->current - 1;
+
     return true;
 }
 
 static void
-parseModifierInvocation(Parser *parser, ASTNode *node, ASTNode *identifierPath) {
+parseModifierInvocation(Parser *parser, ASTNode *node) {
     node->type = ASTNodeType_ModifierInvocation;
     node->startToken = parser->current - 1;
     ASTNodeModifierInvocation *invocation = &node->modifierInvocationNode;
 
-    invocation->identifier = structPush(parser->arena, ASTNode);
-    *invocation->identifier = *identifierPath;
+    invocation->identifier = allocateNode(parser);
+    parseIdentifierPath(parser, invocation->identifier);
 
-    invocation->argumentsExpression.count = -1;
+    invocation->argumentsName = (TokenIdList){0};
+    invocation->firstArgumentExpression = MISSING_ELEMENT;
     if(acceptToken(parser, TokenType_LParen)) {
-        invocation->argumentsExpression.count = 0;
-        parseCallArgumentList(parser, &invocation->argumentsExpression, &invocation->argumentsName);
+        invocation->firstArgumentExpression = 0x0;
+        parseCallArgumentList(parser, &invocation->firstArgumentExpression, &invocation->argumentsName);
     }
     node->endToken = parser->current - 1;
 }
 
-static bool
+static void
 parseFunction(Parser *parser, ASTNode *node) {
     node->type = ASTNodeType_FunctionDefinition;
     node->startToken = parser->current - 1;
@@ -2457,91 +2442,81 @@ parseFunction(Parser *parser, ASTNode *node) {
     ASTNodeFunctionDefinition *function = &node->functionDefinitionNode;
     function->name = name;
 
+    function->firstParameter = 0x0;
+    function->firstReturnParameter = 0x0;
+    function->firstModifier = 0x0;
+    ASTNode *lastParameter = 0x0;
     expectToken(parser, TokenType_LParen);
     if(!acceptToken(parser, TokenType_RParen)) {
-        parseFunctionParameters(parser, &function->parameters);
+        parseFunctionParameters(parser, &function->firstParameter, &lastParameter);
         expectToken(parser, TokenType_RParen);
     }
 
-    function->visibility = 0;
-    function->stateMutability = 0;
-    function->virtual = 0;
+    function->visibility = INVALID_TOKEN_ID;
+    function->stateMutability = INVALID_TOKEN_ID;
+    function->virtual = INVALID_TOKEN_ID;
+    function->override = INVALID_TOKEN_ID;
+    ASTNode *lastModifier = 0x0;
     for(;;) {
-        if (acceptToken(parser, TokenType_Internal)) {
-            assertError(function->visibility == 0, parser, "Visibility modifier already set");
-            function->visibility = 1;
-        } else if (acceptToken(parser, TokenType_External)) {
-            assertError(function->visibility == 0, parser, "Visibility modifier already set");
-            function->visibility = 2;
-        } else if (acceptToken(parser, TokenType_Private)) {
-            assertError(function->visibility == 0, parser, "Visibility modifier already set");
-            function->visibility = 3;
-        } else if (acceptToken(parser, TokenType_Public)) {
-            assertError(function->visibility == 0, parser, "Visibility modifier already set");
-            function->visibility = 4;
-        } else if (acceptToken(parser, TokenType_Pure)) {
-            assertError(function->stateMutability == 0, parser, "State mutability modifier already set");
-            function->stateMutability = 1;
-        } else if (acceptToken(parser, TokenType_View)) {
-            assertError(function->stateMutability == 0, parser, "State mutability modifier already set");
-            function->stateMutability = 2;
-        } else if (acceptToken(parser, TokenType_Payable)) {
-            assertError(function->stateMutability == 0, parser, "State mutability modifier already set");
-            function->stateMutability = 3;
-        } else if (acceptToken(parser, TokenType_Constant)) {
-            assertError(function->stateMutability == 0, parser, "State mutability modifier already set");
-            function->stateMutability = 4;
-        } else if (acceptToken(parser, TokenType_Virtual)) {
-            assertError(function->virtual == 0, parser, "Virtual modifier already set");
-            function->virtual = 1;
-        } else if (acceptToken(parser, TokenType_Override)) {
-            assertError(function->override == 0, parser, "Override modifier already set");
-            function->override = 1;
-            function->overrides = structPush(parser->arena, ASTNodeList);
-            parseOverrideSpecifierArgs(parser, function->overrides);
-        } else {
-            ASTNode testExpression = { 0 };
-            bool isSuccess = parseType(parser, &testExpression);
-            if(isSuccess) {
-                assertError(testExpression.type == ASTNodeType_IdentifierPath,
-                            parser, "Expected identifier path in function modifier invocation");
-                ASTNodeLink *link = structPush(parser->arena, ASTNodeLink);
-                parseModifierInvocation(parser, &link->node, &testExpression);
+        switch(peekTokenType(parser)) {
+            case TokenType_Internal:
+            case TokenType_External:
+            case TokenType_Private:
+            case TokenType_Public: {
+                assertError(function->visibility == INVALID_TOKEN_ID, parser, "Visibility modifier already set");
+                function->visibility = parser->current++;
+            } break;
+            case TokenType_Pure:
+            case TokenType_View:
+            case TokenType_Payable:
+            case TokenType_Constant: {
+                assertError(function->stateMutability == INVALID_TOKEN_ID, parser, "State mutability modifier already set");
+                function->stateMutability = parser->current++;
+            } break;
+            case TokenType_Virtual: {
+                assertError(function->virtual == INVALID_TOKEN_ID, parser, "Virtual modifier already set");
+                function->virtual = parser->current++;
+            } break;
+            case TokenType_Override: {
+                assertError(function->override == INVALID_TOKEN_ID, parser, "Override modifier already set");
+                function->override = parser->current++;
+                parseOverrideSpecifierArgs(parser, &function->firstOverride);
+            } break;
+            default: {
+                if(parseIdentifier(parser) != INVALID_TOKEN_ID) {
+                    parser->current -= 1;
 
-                if(function->modifiers == 0x0) {
-                    function->modifiers = structPush(parser->arena, ASTNodeList);
+                    ASTNode *modifier = allocateNode(parser);
+                    parseModifierInvocation(parser, modifier);
+
+                    SLL_QUEUE_PUSH(function->firstModifier, lastModifier, modifier);
+                    continue;
                 }
 
-                SLL_QUEUE_PUSH(function->modifiers->head, function->modifiers->last, link);
-                function->modifiers->count += 1;
-                continue;
-            }
-
-            break;
+                goto end;
+            } break;
         }
     }
 
+end:
     if(acceptToken(parser, TokenType_Returns)) {
-        function->returnParameters = structPush(parser->arena, ASTNodeList);
-        function->returnParameters->count = 0;
+        ASTNode *lastReturnParameter = 0x0;
+
         expectToken(parser, TokenType_LParen);
-        parseFunctionParameters(parser, function->returnParameters);
-        assertError(function->returnParameters->count > 0, parser, "Returns parameters must be specified");
+        parseFunctionParameters(parser, &function->firstReturnParameter, &lastReturnParameter);
         expectToken(parser, TokenType_RParen);
     }
 
     function->body = 0x0;
     if(!acceptToken(parser, TokenType_Semicolon)) {
-        function->body = structPush(parser->arena, ASTNode);
+        function->body = allocateNode(parser);
         parseBlock(parser, function->body);
     }
 
     node->endToken = parser->current - 1;
-
-    return true;
 }
 
-static bool
+static void
 parseModifier(Parser *parser, ASTNode *node) {
     node->type = ASTNodeType_ModifierDefinition;
     node->startToken = parser->current - 1;
@@ -2550,26 +2525,27 @@ parseModifier(Parser *parser, ASTNode *node) {
     ASTNodeFunctionDefinition *modifier = &node->functionDefinitionNode;
     modifier->name = name;
 
-    modifier->parameters.count = -1;
+    modifier->firstParameter = MISSING_ELEMENT;
+    ASTNode *lastParameter = 0x0;
     if(acceptToken(parser, TokenType_LParen)) {
-        modifier->parameters.count = 0;
+        modifier->firstParameter = 0x0;
         if(!acceptToken(parser, TokenType_RParen)) {
-            parseFunctionParameters(parser, &modifier->parameters);
+            parseFunctionParameters(parser, &modifier->firstParameter, &lastParameter);
             expectToken(parser, TokenType_RParen);
         }
     }
 
-    modifier->stateMutability = 0;
-    modifier->virtual = 0;
+    modifier->stateMutability = INVALID_TOKEN_ID;
+    modifier->virtual = INVALID_TOKEN_ID;
+    modifier->override = INVALID_TOKEN_ID;
     for(;;) {
         if (acceptToken(parser, TokenType_Virtual)) {
-            assertError(modifier->virtual == 0, parser, "Virtual modifier already set");
-            modifier->virtual = 1;
+            assertError(modifier->virtual == INVALID_TOKEN_ID, parser, "Virtual modifier already set");
+            modifier->virtual = peekLastTokenId(parser);
         } else if(acceptToken(parser, TokenType_Override)) {
-            assertError(modifier->override == 0, parser, "Override modifier already set");
-            modifier->override = 1;
-            modifier->overrides = structPush(parser->arena, ASTNodeList);
-            parseOverrideSpecifierArgs(parser, modifier->overrides);
+            assertError(modifier->override == INVALID_TOKEN_ID, parser, "Override modifier already set");
+            modifier->override = peekLastTokenId(parser);
+            parseOverrideSpecifierArgs(parser, &modifier->firstOverride);
         } else {
             break;
         }
@@ -2577,50 +2553,49 @@ parseModifier(Parser *parser, ASTNode *node) {
 
     modifier->body = 0x0;
     if(!acceptToken(parser, TokenType_Semicolon)) {
-        modifier->body = structPush(parser->arena, ASTNode);
+        modifier->body = allocateNode(parser);
         parseBlock(parser, modifier->body);
     }
 
     node->endToken = parser->current - 1;
-    return true;
 }
 
-static bool
+static void
 parseConstructor(Parser *parser, ASTNode *node) {
     node->type = ASTNodeType_ConstructorDefinition;
     node->startToken = parser->current - 1;
     ASTNodeConstructorDefinition *constructor = &node->constructorDefinitionNode;
 
+    constructor->firstParameter = 0x0;
+    constructor->firstModifier = 0x0;
+    ASTNode *lastParameter = 0x0;
     expectToken(parser, TokenType_LParen);
-    constructor->parameters.count = 0;
     if(!acceptToken(parser, TokenType_RParen)) {
-        parseFunctionParameters(parser, &constructor->parameters);
+        parseFunctionParameters(parser, &constructor->firstParameter, &lastParameter);
         expectToken(parser, TokenType_RParen);
     }
 
-    constructor->stateMutability = 0;
-    constructor->visibility = 0;
+    constructor->stateMutability = INVALID_TOKEN_ID;
+    constructor->visibility = INVALID_TOKEN_ID;
+    ASTNode *lastModifier = 0x0;
     for(;;) {
         if (acceptToken(parser, TokenType_Payable)) {
-            assertError(constructor->stateMutability == 0, parser, "State mutability modifier already set");
-            constructor->stateMutability = 3;
+            assertError(constructor->stateMutability == INVALID_TOKEN_ID, parser, "State mutability modifier already set");
+            constructor->stateMutability = peekLastTokenId(parser);
         } else if(acceptToken(parser, TokenType_Internal)) {
-            assertError(constructor->visibility == 0, parser, "Visibility modifier already set");
-            constructor->visibility = 1;
+            assertError(constructor->visibility == INVALID_TOKEN_ID, parser, "Visibility modifier already set");
+            constructor->visibility = peekLastTokenId(parser);
         } else if (acceptToken(parser, TokenType_Public)) {
-            assertError(constructor->visibility == 0, parser, "Visibility modifier already set");
-            constructor->visibility = 4;
+            assertError(constructor->visibility == INVALID_TOKEN_ID, parser, "Visibility modifier already set");
+            constructor->visibility = peekLastTokenId(parser);
         } else {
-            ASTNode testExpression = { 0 };
-            bool isSuccess = parseType(parser, &testExpression);
-            if(isSuccess) {
-                assertError(testExpression.type == ASTNodeType_IdentifierPath,
-                            parser, "Expected identifier path in constructor modifier invocation");
-                ASTNodeLink *link = structPush(parser->arena, ASTNodeLink);
-                parseModifierInvocation(parser, &link->node, &testExpression);
+            if(parseIdentifier(parser) != INVALID_TOKEN_ID) {
+                parser->current -= 1;
 
-                SLL_QUEUE_PUSH(constructor->modifiers.head, constructor->modifiers.last, link);
-                constructor->modifiers.count += 1;
+                ASTNode *modifier = allocateNode(parser);
+                parseModifierInvocation(parser, modifier);
+
+                SLL_QUEUE_PUSH(constructor->firstModifier, lastModifier, modifier);
                 continue;
             }
 
@@ -2628,119 +2603,132 @@ parseConstructor(Parser *parser, ASTNode *node) {
         }
     }
 
-    constructor->body = structPush(parser->arena, ASTNode);
+    constructor->body = allocateNode(parser);
     parseBlock(parser, constructor->body);
 
     node->endToken = parser->current - 1;
-    return true;
 }
 
-static bool
-parseContractBody(Parser *parser, ASTNodeList *elements) {
+static void
+parseContractBody(Parser *parser, ASTNode **firstElement) {
+    *firstElement = 0x0;
+    ASTNode *lastElement = 0x0;
     expectToken(parser, TokenType_LBrace);
+
     while(!acceptToken(parser, TokenType_RBrace)) {
-        ASTNodeLink *element = structPush(parser->arena, ASTNodeLink);
+        ASTNode *element = allocateNode(parser);
 
-        if(acceptToken(parser, TokenType_Constructor)) {
-            parseConstructor(parser, &element->node);
-        } else if(acceptToken(parser, TokenType_Function)) {
-            parser->current -= 1;
-            if(!tryParseStateVariableDeclaration(parser, &element->node)) {
-                parser->current += 1;
-                memset(&element->node, 0, sizeof(ASTNode));
-
-                parseFunction(parser, &element->node);
+        switch(advanceToken(parser)) {
+            case TokenType_Constructor: {
+                parseConstructor(parser, element);
+            } break;
+            case TokenType_Function: {
+                parser->current -= 1;
+                if(!tryParseStateVariableDeclaration(parser, element)) {
+                    parser->current += 1;
+                    parseFunction(parser, element);
+                }
+            } break;
+            case TokenType_Modifier: {
+                parseModifier(parser, element);
+            } break;
+            case TokenType_Fallback: {
+                parseFunction(parser, element);
+                element->type = ASTNodeType_FallbackFunction;
+            } break;
+            case TokenType_Receive: {
+                parseFunction(parser, element);
+                element->type = ASTNodeType_ReceiveFunction;
+            } break;
+            case TokenType_Struct: {
+                parseStruct(parser, element);
+            } break;
+            case TokenType_Using: {
+                parseUsing(parser, element);
+            } break;
+            case TokenType_Enum: {
+                parseEnum(parser, element);
+            } break;
+            case TokenType_Type: {
+                parseTypedef(parser, element);
+            } break;
+            case TokenType_Event: {
+                parseEvent(parser, element);
+            } break;
+            case TokenType_Error: {
+                parser->current -= 1;
+                if(!tryParseStateVariableDeclaration(parser, element)) {
+                    parser->current += 1;
+                    parseError(parser, element);
+                }
+            } break;
+            case TokenType_EOF: {
+                goto end;
+            } break;
+            default: {
+                parser->current -= 1;
+                assertError(tryParseStateVariableDeclaration(parser, element),
+                            parser, "Expected state variable declaration");
             }
-        } else if(acceptToken(parser, TokenType_Modifier)) {
-            parseModifier(parser, &element->node);
-        } else if(acceptToken(parser, TokenType_Fallback)) {
-            parseFunction(parser, &element->node);
-            element->node.type = ASTNodeType_FallbackFunction;
-        } else if(acceptToken(parser, TokenType_Receive)) {
-            parseFunction(parser, &element->node);
-            element->node.type = ASTNodeType_ReceiveFunction;
-        } else if(acceptToken(parser, TokenType_Struct)) {
-            parseStruct(parser, &element->node);
-        } else if(acceptToken(parser, TokenType_Using)) {
-            parseUsing(parser, &element->node);
-        } else if(acceptToken(parser, TokenType_Enum)) {
-            parseEnum(parser, &element->node);
-        } else if(acceptToken(parser, TokenType_Type)) {
-            parseTypedef(parser, &element->node);
-        } else if(acceptToken(parser, TokenType_Event)) {
-            parseEvent(parser, &element->node);
-        } else if(acceptToken(parser, TokenType_Error)) {
-            parser->current -= 1;
-            if(!tryParseStateVariableDeclaration(parser, &element->node)) {
-                parser->current += 1;
-                memset(&element->node, 0, sizeof(ASTNode));
-
-                parseError(parser, &element->node);
-            }
-        } else if(acceptToken(parser, TokenType_EOF)) {
-            break;
-        } else if(acceptToken(parser, TokenType_Comment)) {
-            continue;
-        } else {
-            assertError(tryParseStateVariableDeclaration(parser, &element->node),
-                        parser, "Expected state variable declaration");
         }
 
-        SLL_QUEUE_PUSH(elements->head, elements->last, element);
-        elements->count += 1;
+        SLL_QUEUE_PUSH(*firstElement, lastElement, element);
     }
 
-    return true;
+end:;
 }
 
-static bool
+static void
 parseContract(Parser *parser, ASTNode *node) {
     node->type = ASTNodeType_ContractDefinition;
     node->startToken = parser->current - 1;
     ASTNodeContractDefinition *contract = &node->contractDefinitionNode;
 
     contract->name = parseIdentifier(parser);
+    contract->firstBaseContract = 0x0;
+    contract->layoutExpression = 0x0;
 
+    ASTNode *lastBaseContract = 0x0;
     while(true) {
         if(acceptToken(parser, TokenType_Is)) {
             do {
-                ASTNodeLink *baseContractLink = structPush(parser->arena, ASTNodeLink);
+                ASTNode *baseContract = allocateNode(parser);
 
-                baseContractLink->node.type = ASTNodeType_InheritanceSpecifier;
-                baseContractLink->node.startToken = parser->current;
-                ASTNodeInheritanceSpecifier *inheritance = &baseContractLink->node.inheritanceSpecifierNode;
+                baseContract->type = ASTNodeType_InheritanceSpecifier;
+                baseContract->startToken = parser->current;
+                ASTNodeInheritanceSpecifier *inheritance = &baseContract->inheritanceSpecifierNode;
 
-                inheritance->identifier = structPush(parser->arena, ASTNode);
+                inheritance->identifier = allocateNode(parser);
                 parseType(parser, inheritance->identifier);
                 assertError(inheritance->identifier->type == ASTNodeType_IdentifierPath,
                             parser, "Expected identifier path in inheritance specifier");
 
+                inheritance->argumentsName = (TokenIdList){0};
+                inheritance->firstArgumentExpression = MISSING_ELEMENT;
                 if(acceptToken(parser, TokenType_LParen)) {
-                    parseCallArgumentList(parser, &inheritance->argumentsExpression, &inheritance->argumentsName);
+                    inheritance->firstArgumentExpression = 0x0;
+                    parseCallArgumentList(parser, &inheritance->firstArgumentExpression, &inheritance->argumentsName);
                 }
 
-                baseContractLink->node.endToken = parser->current - 1;
+                baseContract->endToken = parser->current - 1;
 
-                SLL_QUEUE_PUSH(contract->baseContracts.head, contract->baseContracts.last, baseContractLink);
-                contract->baseContracts.count += 1;
+                SLL_QUEUE_PUSH(contract->firstBaseContract, lastBaseContract, baseContract);
             } while(acceptToken(parser, TokenType_Comma));
         } else if(acceptToken(parser, TokenType_Layout)) {
             ASTNode *layout = structPush(parser->arena, ASTNode);
+            layout->next = 0x0;
             expectToken(parser, TokenType_At);
             parseExpression(parser, layout);
             contract->layoutExpression = layout;
-        } else {
-            break;
-        }
+        } else { break; }
     }
 
-    parseContractBody(parser, &contract->elements);
+    parseContractBody(parser, &contract->firstElement);
 
     node->endToken = parser->current - 1;
-    return true;
 }
 
-static bool
+static void
 parseInterface(Parser *parser, ASTNode *node) {
     u32 startPosition = parser->current - 1;
     parseContract(parser, node);
@@ -2749,11 +2737,9 @@ parseInterface(Parser *parser, ASTNode *node) {
 
     node->startToken = startPosition;
     node->endToken = endPosition;
-
-    return true;
 }
 
-static bool
+static void
 parseAbstractContract(Parser *parser, ASTNode *node) {
     u32 startPosition = parser->current - 1;
     expectToken(parser, TokenType_Contract);
@@ -2763,22 +2749,20 @@ parseAbstractContract(Parser *parser, ASTNode *node) {
     node->type = ASTNodeType_AbstractContractDefinition;
     node->startToken = startPosition;
     node->endToken = endPosition;
-
-    return true;
 }
 
-static bool
+static void
 parseLibrary(Parser *parser, ASTNode *node) {
     node->type = ASTNodeType_LibraryDefinition;
     node->startToken = parser->current - 1;
-    ASTNodeLibraryDefinition *library = &node->libraryDefinitionNode;
+    ASTNodeContractDefinition *library = &node->contractDefinitionNode;
 
     library->name = parseIdentifier(parser);
+    library->firstBaseContract = 0x0;
+    library->layoutExpression = 0x0;
 
-    parseContractBody(parser, &library->elements);
+    parseContractBody(parser, &library->firstElement);
     node->endToken = parser->current - 1;
-
-    return true;
 }
 
 typedef struct ASTNodeSizeEntry {
@@ -2800,10 +2784,8 @@ printASTNodeSizes(Arena *arena) {
         { LIT_TO_STR("ASTNodeEvent"), sizeof(ASTNodeEvent)},
         { LIT_TO_STR("ASTNodeTypedef"), sizeof(ASTNodeTypedef)},
         { LIT_TO_STR("ASTNodeConstVariable"), sizeof(ASTNodeConstVariable)},
-        { LIT_TO_STR("ASTNodeConstVariable"), sizeof(ASTNodeConstVariable)},
         { LIT_TO_STR("ASTNodeNumberLitExpression"), sizeof(ASTNodeNumberLitExpression)},
         { LIT_TO_STR("ASTNodeStringLitExpression"), sizeof(ASTNodeStringLitExpression)},
-        { LIT_TO_STR("ASTNodeTokenLitExpression"), sizeof(ASTNodeTokenLitExpression)},
         { LIT_TO_STR("ASTNodeTokenLitExpression"), sizeof(ASTNodeTokenLitExpression)},
         { LIT_TO_STR("ASTNodeBinaryExpression"), sizeof(ASTNodeBinaryExpression)},
         { LIT_TO_STR("ASTNodeTupleExpression"), sizeof(ASTNodeTupleExpression)},
@@ -2820,17 +2802,14 @@ printASTNodeSizes(Arena *arena) {
         { LIT_TO_STR("ASTNodeBlockStatement"), sizeof(ASTNodeBlockStatement)},
         { LIT_TO_STR("ASTNodeUncheckedBlockStatement"), sizeof(ASTNodeUncheckedBlockStatement)},
         { LIT_TO_STR("ASTNodeReturnStatement"), sizeof(ASTNodeReturnStatement)},
-        { LIT_TO_STR("ASTNodeReturnStatement"), sizeof(ASTNodeReturnStatement)},
         { LIT_TO_STR("ASTNodeIfStatement"), sizeof(ASTNodeIfStatement)},
         { LIT_TO_STR("ASTNodeVariableDeclarationStatement"), sizeof(ASTNodeVariableDeclarationStatement)},
         { LIT_TO_STR("ASTNodeVariableDeclaration"), sizeof(ASTNodeVariableDeclaration)},
         { LIT_TO_STR("ASTNodeVariableDeclarationTupleStatement"), sizeof(ASTNodeVariableDeclarationTupleStatement)},
         { LIT_TO_STR("ASTNodeWhileStatement"), sizeof(ASTNodeWhileStatement)},
-        { LIT_TO_STR("ASTNodeWhileStatement"), sizeof(ASTNodeWhileStatement)},
         { LIT_TO_STR("ASTNodeInheritanceSpecifier"), sizeof(ASTNodeInheritanceSpecifier)},
         { LIT_TO_STR("ASTNodeModifierInvocation"), sizeof(ASTNodeModifierInvocation)},
         { LIT_TO_STR("ASTNodeContractDefinition"), sizeof(ASTNodeContractDefinition)},
-        { LIT_TO_STR("ASTNodeLibraryDefinition"), sizeof(ASTNodeLibraryDefinition)},
         { LIT_TO_STR("ASTNodeRevertStatement"), sizeof(ASTNodeRevertStatement)},
         { LIT_TO_STR("ASTNodeForStatement"), sizeof(ASTNodeForStatement)},
         { LIT_TO_STR("ASTNodeEmitStatement"), sizeof(ASTNodeEmitStatement)},
@@ -2842,10 +2821,6 @@ printASTNodeSizes(Arena *arena) {
         { LIT_TO_STR("ASTNodeUsing"), sizeof(ASTNodeUsing)},
         { LIT_TO_STR("ASTNodeBlockStatement"), sizeof(ASTNodeBlockStatement)},
         { LIT_TO_STR("ASTNodeYulVariableDeclaration"), sizeof(ASTNodeYulVariableDeclaration)},
-        { LIT_TO_STR("ASTNodeYulNumberLitExpression"), sizeof(ASTNodeYulNumberLitExpression)},
-        { LIT_TO_STR("ASTNodeYulNumberLitExpression"), sizeof(ASTNodeYulNumberLitExpression)},
-        { LIT_TO_STR("ASTNodeYulNumberLitExpression"), sizeof(ASTNodeYulNumberLitExpression)},
-        { LIT_TO_STR("ASTNodeYulNumberLitExpression"), sizeof(ASTNodeYulNumberLitExpression)},
         { LIT_TO_STR("ASTNodeYulNumberLitExpression"), sizeof(ASTNodeYulNumberLitExpression)},
         { LIT_TO_STR("ASTNodeYulIdentifierPathExpression"), sizeof(ASTNodeYulIdentifierPathExpression)},
         { LIT_TO_STR("ASTNodeYulFunctionCallExpression"), sizeof(ASTNodeYulFunctionCallExpression)},
@@ -2874,61 +2849,284 @@ printASTNodeSizes(Arena *arena) {
     }
 }
 
+static const char *
+astNodeTypeName(ASTNodeType type) {
+    switch(type) {
+        case ASTNodeType_None: return "None";
+        case ASTNodeType_SourceUnit: return "SourceUnit";
+        case ASTNodeType_Import: return "Import";
+        case ASTNodeType_EnumDefinition: return "EnumDefinition";
+        case ASTNodeType_Struct: return "Struct";
+        case ASTNodeType_BaseType: return "BaseType";
+        case ASTNodeType_FunctionType: return "FunctionType";
+        case ASTNodeType_MappingType: return "MappingType";
+        case ASTNodeType_IdentifierPath: return "IdentifierPath";
+        case ASTNodeType_ArrayType: return "ArrayType";
+        case ASTNodeType_Error: return "Error";
+        case ASTNodeType_Event: return "Event";
+        case ASTNodeType_Typedef: return "Typedef";
+        case ASTNodeType_ConstVariable: return "ConstVariable";
+        case ASTNodeType_NumberLitExpression: return "NumberLitExpression";
+        case ASTNodeType_StringLitExpression: return "StringLitExpression";
+        case ASTNodeType_BoolLitExpression: return "BoolLitExpression";
+        case ASTNodeType_IdentifierExpression: return "IdentifierExpression";
+        case ASTNodeType_BinaryExpression: return "BinaryExpression";
+        case ASTNodeType_TupleExpression: return "TupleExpression";
+        case ASTNodeType_UnaryExpression: return "UnaryExpression";
+        case ASTNodeType_FunctionCallExpression: return "FunctionCallExpression";
+        case ASTNodeType_MemberAccessExpression: return "MemberAccessExpression";
+        case ASTNodeType_ArrayAccessExpression: return "ArrayAccessExpression";
+        case ASTNodeType_FunctionDefinition: return "FunctionDefinition";
+        case ASTNodeType_BlockStatement: return "BlockStatement";
+        case ASTNodeType_ReturnStatement: return "ReturnStatement";
+        case ASTNodeType_ExpressionStatement: return "ExpressionStatement";
+        case ASTNodeType_IfStatement: return "IfStatement";
+        case ASTNodeType_VariableDeclarationStatement: return "VariableDeclarationStatement";
+        case ASTNodeType_VariableDeclaration: return "VariableDeclaration";
+        case ASTNodeType_NewExpression: return "NewExpression";
+        case ASTNodeType_VariableDeclarationTupleStatement: return "VariableDeclarationTupleStatement";
+        case ASTNodeType_WhileStatement: return "WhileStatement";
+        case ASTNodeType_ContractDefinition: return "ContractDefinition";
+        case ASTNodeType_RevertStatement: return "RevertStatement";
+        case ASTNodeType_StateVariableDeclaration: return "StateVariableDeclaration";
+        case ASTNodeType_LibraryDefinition: return "LibraryDefinition";
+        case ASTNodeType_TerneryExpression: return "TerneryExpression";
+        case ASTNodeType_ForStatement: return "ForStatement";
+        case ASTNodeType_BreakStatement: return "BreakStatement";
+        case ASTNodeType_ContinueStatement: return "ContinueStatement";
+        case ASTNodeType_UnaryExpressionPostfix: return "UnaryExpressionPostfix";
+        case ASTNodeType_HexStringLitExpression: return "HexStringLitExpression";
+        case ASTNodeType_ArraySliceExpression: return "ArraySliceExpression";
+        case ASTNodeType_UncheckedBlockStatement: return "UncheckedBlockStatement";
+        case ASTNodeType_ModifierDefinition: return "ModifierDefinition";
+        case ASTNodeType_FallbackFunction: return "FallbackFunction";
+        case ASTNodeType_ReceiveFunction: return "ReceiveFunction";
+        case ASTNodeType_EmitStatement: return "EmitStatement";
+        case ASTNodeType_ConstructorDefinition: return "ConstructorDefinition";
+        case ASTNodeType_NamedParameterExpression: return "NamedParameterExpression";
+        case ASTNodeType_InterfaceDefinition: return "InterfaceDefinition";
+        case ASTNodeType_AbstractContractDefinition: return "AbstractContractDefinition";
+        case ASTNodeType_InheritanceSpecifier: return "InheritanceSpecifier";
+        case ASTNodeType_Pragma: return "Pragma";
+        case ASTNodeType_ModifierInvocation: return "ModifierInvocation";
+        case ASTNodeType_Using: return "Using";
+        case ASTNodeType_UnicodeStringLitExpression: return "UnicodeStringLitExpression";
+        case ASTNodeType_InlineArrayExpression: return "InlineArrayExpression";
+        case ASTNodeType_DoWhileStatement: return "DoWhileStatement";
+        case ASTNodeType_TryStatement: return "TryStatement";
+        case ASTNodeType_CatchStatement: return "CatchStatement";
+        case ASTNodeType_AssemblyStatement: return "AssemblyStatement";
+        case ASTNodeType_YulBlockStatement: return "YulBlockStatement";
+        case ASTNodeType_YulVariableDeclaration: return "YulVariableDeclaration";
+        case ASTNodeType_YulNumberLitExpression: return "YulNumberLitExpression";
+        case ASTNodeType_YulStringLitExpression: return "YulStringLitExpression";
+        case ASTNodeType_YulHexNumberLitExpression: return "YulHexNumberLitExpression";
+        case ASTNodeType_YulBoolLitExpression: return "YulBoolLitExpression";
+        case ASTNodeType_YulHexStringLitExpression: return "YulHexStringLitExpression";
+        case ASTNodeType_YulMemberAccessExpression: return "YulMemberAccessExpression";
+        case ASTNodeType_YulFunctionCallExpression: return "YulFunctionCallExpression";
+        case ASTNodeType_YulVariableAssignment: return "YulVariableAssignment";
+        case ASTNodeType_YulIfStatement: return "YulIfStatement";
+        case ASTNodeType_YulForStatement: return "YulForStatement";
+        case ASTNodeType_YulLeaveStatement: return "YulLeaveStatement";
+        case ASTNodeType_YulBreakStatement: return "YulBreakStatement";
+        case ASTNodeType_YulContinueStatement: return "YulContinueStatement";
+        case ASTNodeType_YulFunctionDefinition: return "YulFunctionDefinition";
+        case ASTNodeType_YulSwitchStatement: return "YulSwitchStatement";
+        case ASTNodeType_YulCaseStatement: return "YulCaseStatement";
+        case ASTNodeType_Count: return "Count";
+    }
+
+    assert(false);
+}
+
+static u32
+astNodeTypeSize(ASTNodeType type) {
+    switch(type) {
+        case ASTNodeType_None: return 0;
+        case ASTNodeType_SourceUnit: return sizeof(ASTNodeSourceUnit);
+        case ASTNodeType_Import: return sizeof(ASTNodeImport);
+        case ASTNodeType_EnumDefinition: return sizeof(ASTNodeEnum);
+        case ASTNodeType_Struct: return sizeof(ASTNodeStruct);
+        case ASTNodeType_BaseType: return sizeof(ASTNodeBaseType);
+        case ASTNodeType_FunctionType: return sizeof(ASTNodeFunctionType);
+        case ASTNodeType_MappingType: return sizeof(ASTNodeMapping);
+        case ASTNodeType_IdentifierPath: return sizeof(ASTNodeIdentifierPath);
+        case ASTNodeType_ArrayType: return sizeof(ASTNodeArrayType);
+        case ASTNodeType_Error: return sizeof(ASTNodeError);
+        case ASTNodeType_Event: return sizeof(ASTNodeEvent);
+        case ASTNodeType_Typedef: return sizeof(ASTNodeTypedef);
+        case ASTNodeType_ConstVariable: return sizeof(ASTNodeConstVariable);
+        case ASTNodeType_NumberLitExpression: return sizeof(ASTNodeNumberLitExpression);
+        case ASTNodeType_StringLitExpression: return sizeof(ASTNodeStringLitExpression);
+        case ASTNodeType_BoolLitExpression: return sizeof(ASTNodeTokenLitExpression);
+        case ASTNodeType_IdentifierExpression: return sizeof(ASTNodeTokenLitExpression);
+        case ASTNodeType_BinaryExpression: return sizeof(ASTNodeBinaryExpression);
+        case ASTNodeType_TupleExpression: return sizeof(ASTNodeTupleExpression);
+        case ASTNodeType_UnaryExpression: return sizeof(ASTNodeUnaryExpression);
+        case ASTNodeType_FunctionCallExpression: return sizeof(ASTNodeFunctionCallExpression);
+        case ASTNodeType_MemberAccessExpression: return sizeof(ASTNodeMemberAccessExpression);
+        case ASTNodeType_ArrayAccessExpression: return sizeof(ASTNodeArrayAccessExpression);
+        case ASTNodeType_FunctionDefinition: return sizeof(ASTNodeFunctionDefinition);
+        case ASTNodeType_BlockStatement: return sizeof(ASTNodeBlockStatement);
+        case ASTNodeType_ReturnStatement: return sizeof(ASTNodeReturnStatement);
+        case ASTNodeType_ExpressionStatement: return sizeof(ASTNodeReturnStatement);
+        case ASTNodeType_IfStatement: return sizeof(ASTNodeIfStatement);
+        case ASTNodeType_VariableDeclarationStatement: return sizeof(ASTNodeVariableDeclarationStatement);
+        case ASTNodeType_VariableDeclaration: return sizeof(ASTNodeVariableDeclaration);
+        case ASTNodeType_NewExpression: return sizeof(ASTNodeNewExpression);
+        case ASTNodeType_VariableDeclarationTupleStatement: return sizeof(ASTNodeVariableDeclarationTupleStatement);
+        case ASTNodeType_WhileStatement: return sizeof(ASTNodeWhileStatement);
+        case ASTNodeType_ContractDefinition: return sizeof(ASTNodeContractDefinition);
+        case ASTNodeType_RevertStatement: return sizeof(ASTNodeRevertStatement);
+        case ASTNodeType_StateVariableDeclaration: return sizeof(ASTNodeConstVariable);
+        case ASTNodeType_LibraryDefinition: return sizeof(ASTNodeContractDefinition);
+        case ASTNodeType_TerneryExpression: return sizeof(ASTNodeTerneryExpression);
+        case ASTNodeType_ForStatement: return sizeof(ASTNodeForStatement);
+        case ASTNodeType_BreakStatement: return 0;
+        case ASTNodeType_ContinueStatement: return 0;
+        case ASTNodeType_UnaryExpressionPostfix: return sizeof(ASTNodeUnaryExpression);
+        case ASTNodeType_HexStringLitExpression: return sizeof(ASTNodeStringLitExpression);
+        case ASTNodeType_ArraySliceExpression: return sizeof(ASTNodeArraySliceExpression);
+        case ASTNodeType_UncheckedBlockStatement: return sizeof(ASTNodeUncheckedBlockStatement);
+        case ASTNodeType_ModifierDefinition: return sizeof(ASTNodeFunctionDefinition);
+        case ASTNodeType_FallbackFunction: return sizeof(ASTNodeFunctionDefinition);
+        case ASTNodeType_ReceiveFunction: return sizeof(ASTNodeFunctionDefinition);
+        case ASTNodeType_EmitStatement: return sizeof(ASTNodeEmitStatement);
+        case ASTNodeType_ConstructorDefinition: return sizeof(ASTNodeConstructorDefinition);
+        case ASTNodeType_NamedParameterExpression: return sizeof(ASTNodeNamedParametersExpression);
+        case ASTNodeType_InterfaceDefinition: return sizeof(ASTNodeContractDefinition);
+        case ASTNodeType_AbstractContractDefinition: return sizeof(ASTNodeContractDefinition);
+        case ASTNodeType_InheritanceSpecifier: return sizeof(ASTNodeInheritanceSpecifier);
+        case ASTNodeType_Pragma: return sizeof(ASTNodePragma);
+        case ASTNodeType_ModifierInvocation: return sizeof(ASTNodeModifierInvocation);
+        case ASTNodeType_Using: return sizeof(ASTNodeUsing);
+        case ASTNodeType_UnicodeStringLitExpression: return sizeof(ASTNodeStringLitExpression);
+        case ASTNodeType_InlineArrayExpression: return sizeof(ASTNodeInlineArrayExpression);
+        case ASTNodeType_DoWhileStatement: return sizeof(ASTNodeWhileStatement);
+        case ASTNodeType_TryStatement: return sizeof(ASTNodeTryStatement);
+        case ASTNodeType_CatchStatement: return sizeof(ASTNodeCatchStatement);
+        case ASTNodeType_AssemblyStatement: return sizeof(ASTNodeAssemblyStatement);
+        case ASTNodeType_YulBlockStatement: return sizeof(ASTNodeBlockStatement);
+        case ASTNodeType_YulVariableDeclaration: return sizeof(ASTNodeYulVariableDeclaration);
+        case ASTNodeType_YulNumberLitExpression: return sizeof(ASTNodeYulNumberLitExpression);
+        case ASTNodeType_YulStringLitExpression: return sizeof(ASTNodeYulNumberLitExpression);
+        case ASTNodeType_YulHexNumberLitExpression: return sizeof(ASTNodeYulNumberLitExpression);
+        case ASTNodeType_YulBoolLitExpression: return sizeof(ASTNodeYulNumberLitExpression);
+        case ASTNodeType_YulHexStringLitExpression: return sizeof(ASTNodeYulNumberLitExpression);
+        case ASTNodeType_YulMemberAccessExpression: return sizeof(ASTNodeYulIdentifierPathExpression);
+        case ASTNodeType_YulFunctionCallExpression: return sizeof(ASTNodeYulFunctionCallExpression);
+        case ASTNodeType_YulVariableAssignment: return sizeof(ASTNodeYulVariableAssignment);
+        case ASTNodeType_YulIfStatement: return sizeof(ASTNodeYulIfStatement);
+        case ASTNodeType_YulForStatement: return sizeof(ASTNodeYulForStatement);
+        case ASTNodeType_YulLeaveStatement: return 0;
+        case ASTNodeType_YulBreakStatement: return 0;
+        case ASTNodeType_YulContinueStatement: return 0;
+        case ASTNodeType_YulFunctionDefinition: return sizeof(ASTNodeYulFunctionDefinition);
+        case ASTNodeType_YulSwitchStatement: return sizeof(ASTNodeYulSwitchStatement);
+        case ASTNodeType_YulCaseStatement: return sizeof(ASTNodeYulCase);
+        case ASTNodeType_Count: assert(false);
+    }
+
+    assert(false);
+}
+
+#ifndef WASM
+static void
+printNodeHistogram(Parser *parser) {
+    assert(parser != 0x0);
+    assert(parser->nodeCount <= parser->nodeCapacity);
+
+    u32 HEADER_SIZE = offsetof(ASTNode, sourceUnitNode);
+    u64 usedSizeSum = 0;
+    u32 counts[ASTNodeType_Count] = {0};
+    for(u32 i = 0; i < parser->nodeCount; i++) {
+        ASTNodeType type = parser->nodes[i].type;
+        assert(type < ASTNodeType_Count);
+        counts[type] += 1;
+        usedSizeSum += astNodeTypeSize(type) + HEADER_SIZE;
+    }
+
+    u32 order[ASTNodeType_Count];
+    for(u32 i = 0; i < ASTNodeType_Count; i++) {
+        order[i] = i;
+    }
+
+    // Selection sort by count descending. Bounded, predictable, no recursion.
+    for(u32 i = 0; i < ASTNodeType_Count; i++) {
+        u32 maxIndex = i;
+        for(u32 j = i + 1; j < ASTNodeType_Count; j++) {
+            if(counts[order[j]] > counts[order[maxIndex]]) {
+                maxIndex = j;
+            }
+        }
+        u32 tmp = order[i];
+        order[i] = order[maxIndex];
+        order[maxIndex] = tmp;
+    }
+
+    u32 total = parser->nodeCount;
+    printf("Node histogram (%u nodes total):\n", total);
+    for(u32 i = 0; i < ASTNodeType_Count; i++) {
+        u32 type = order[i];
+        u32 count = counts[type];
+        if(count == 0) { break; }
+        double percent = total > 0 ? (100.0 * (double)count / (double)total) : 0.0;
+        printf("  %-36s %8u  %6.2f%%\n", astNodeTypeName(type), count, percent);
+    }
+
+    float used = ((float)usedSizeSum / parser->nodeCount);
+    printf("SNR = %0.2f%%  :  %llu kB/%lu kB\n", (used / sizeof(ASTNode)) * 100.0f,
+           usedSizeSum / 1000, (parser->nodeCount * sizeof(ASTNode)) / 1000);
+}
+#endif
+
 static ASTNode
 parseSourceUnit(Parser *parser) {
     ASTNode node = { .type = ASTNodeType_SourceUnit };
+    ASTNodeSourceUnit *sourceUnit = &node.sourceUnitNode;
 
-    // printASTNodeSizes(parser->arena);
-
+    ASTNode *lastChild = 0x0;
     while(true) {
-        ASTNodeLink *child = arrayPush(parser->arena, ASTNodeLink, 1);
+        ASTNode *child = allocateNode(parser);
 
-        if(acceptToken(parser, TokenType_Pragma)) {
-            parsePragma(parser, &child->node);
-        } else if(acceptToken(parser, TokenType_Import)) {
-            parseImport(parser, &child->node);
-        } else if(acceptToken(parser, TokenType_Using)) {
-            parseUsing(parser, &child->node);
-        } else if(acceptToken(parser, TokenType_Enum)) {
-            parseEnum(parser, &child->node);
-        } else if(acceptToken(parser, TokenType_Struct)) {
-            parseStruct(parser, &child->node);
-        } else if(acceptToken(parser, TokenType_Error)) {
-            parseError(parser, &child->node);
-        } else if(acceptToken(parser, TokenType_Event)) {
-            parseEvent(parser, &child->node);
-        } else if(acceptToken(parser, TokenType_Type)) {
-            parseTypedef(parser, &child->node);
-        } else if(acceptToken(parser, TokenType_Function)) {
-            parseFunction(parser, &child->node);
-        } else if(acceptToken(parser, TokenType_Contract)) {
-            parseContract(parser, &child->node);
-        } else if(acceptToken(parser, TokenType_Abstract)) {
-            parseAbstractContract(parser, &child->node);
-        } else if(acceptToken(parser, TokenType_Interface)) {
-            parseInterface(parser, &child->node);
-        } else if(acceptToken(parser, TokenType_Library)) {
-            parseLibrary(parser, &child->node);
-        } else if(acceptToken(parser, TokenType_EOF)) {
-            node.endToken = MIN(parser->current - 2, parser->tokenCount - 1);
-            break;
-        } else if(acceptToken(parser, TokenType_Comment)) {
-            continue;
-        } else {
-            u32 startToken = parser->current;
-            ASTNode *type = structPush(parser->arena, ASTNode);
-            bool success = parseType(parser, type);
-            if(!success) {
-                reportError(parser, "Expected type, but got (\"%S\")", peekLastTokenString(parser));
-            }
-            expectToken(parser, TokenType_Constant);
-            parseConstVariable(parser, &child->node, type);
-            child->node.startToken = startToken;
+        switch(advanceToken(parser)) {
+            case TokenType_Pragma:    { parsePragma(parser, child); } break;
+            case TokenType_Import:    { parseImport(parser, child); } break;
+            case TokenType_Using:     { parseUsing(parser, child); } break;
+            case TokenType_Enum:      { parseEnum(parser, child); } break;
+            case TokenType_Struct:    { parseStruct(parser, child); } break;
+            case TokenType_Error:     { parseError(parser, child); } break;
+            case TokenType_Event:     { parseEvent(parser, child); } break;
+            case TokenType_Type:      { parseTypedef(parser, child); } break;
+            case TokenType_Function:  { parseFunction(parser, child); } break;
+            case TokenType_Contract:  { parseContract(parser, child); } break;
+            case TokenType_Abstract:  { parseAbstractContract(parser, child); } break;
+            case TokenType_Interface: { parseInterface(parser, child); } break;
+            case TokenType_Library:   { parseLibrary(parser, child); } break;
+            case TokenType_EOF: {
+                node.endToken = MIN(parser->current - 2, parser->tokenCount - 1);
+                goto end;
+            } break;
+            default: {
+                u32 startToken = --parser->current;
+                ASTNode *type = allocateNode(parser);
+                bool success = parseType(parser, type);
+                if(!success) {
+                    reportError(parser, "Expected type, but got (\"%S\")", peekLastTokenString(parser));
+                }
+                expectToken(parser, TokenType_Constant);
+                parseConstVariable(parser, child, type);
+                child->startToken = startToken;
+            } break;
         }
 
-        SLL_QUEUE_PUSH(node.children.head, node.children.last, child);
-        node.children.count += 1;
+        SLL_QUEUE_PUSH(sourceUnit->firstChild, lastChild, child);
     }
+end:
+
+    // printASTNodeSizes(parser->arena);
+    // printNodeHistogram(parser);
 
     return node;
 }
