@@ -59,6 +59,7 @@ In the table this library is referred to as FSP while the [@solidity-parser/pars
 A few notes about the performance numbers presented above.
 Please keep in mind that your mileage may vary when it comes to the amount of speed up you're going to perceive.
 The numbers describe a warmed-up parser. The first runs are slower, because it takes V8 around 5 runs to JIT the entire deserializer.
+FSP is the best of five such measurements, ASP is a single one, and ASP runs in tolerant mode because it otherwise rejects the largest file.
 They are also measured with V8's allocation site pretenuring turned off (`--no-allocation-site-pretenuring`). With it on, which is the default, the throughput on the largest file lands on either the number above or one around 10% lower, depending on the process.
 
 To measure on your own machine run `make bench BENCH_FLAGS=--reference`, which takes about 15 seconds and prints the table above. Without the flag it skips the reference parser and takes about 9 seconds. Either way it reports the throughput of `parse` split into the WASM engine and the JavaScript deserializer, and compares it against a baseline recorded earlier with `make bench BENCH_FLAGS=--save`.

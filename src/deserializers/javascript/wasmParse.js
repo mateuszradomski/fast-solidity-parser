@@ -113,6 +113,7 @@ function makeEnv(env) {
 
 // runEngine and deserialize are the two halves of parse, exported so that
 // utils/bench can time them separately. They are not part of the public API.
+// The view runEngine returns is only valid until the next runEngine call.
 module.exports = {
     parse,
     runEngine,
