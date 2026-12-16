@@ -140,22 +140,17 @@ malloc(unsigned long n) {
 
 static void free(void* p) {}
 
+// With -mbulk-memory the builtins compile to the memory.copy and memory.fill
+// instructions rather than to calls back into these functions.
 void *
 memcpy(void *dst, const void *src, unsigned long n) {
-    char *d = dst;
-    const char *s = src;
-    for (int i = 0; i < n; i++) {
-        d[i] = s[i];
-    }
-    return dst;
+    return __builtin_memcpy(dst, src, n);
 }
 
 static void
 memset(void *dst, u8 value, int n) {
-    u8 *d = (u8 *)dst;
-    for (int i = 0; i < n; i++) {
-        d[i] = value;
-    }
+    assert(n >= 0);
+    __builtin_memset(dst, value, (unsigned long)n);
 }
 
 #define NULL ((void *)0)
