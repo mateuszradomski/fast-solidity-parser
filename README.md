@@ -50,10 +50,10 @@ In the table this library is referred to as FSP while the [@solidity-parser/pars
 ```
 | File size |         ASP |         FSP | Speedup |
 |-----------|-------------|-------------|---------|
-|     8.4KB | 254.00 KB/s | 208.85 MB/s | 822.23x |
-|      20KB | 439.06 KB/s | 106.17 MB/s | 241.82x |
-|     103KB | 682.41 KB/s | 400.07 MB/s | 586.26x |
-|    1249KB | 432.54 KB/s | 135.27 MB/s | 312.73x |
+|     8.4KB | 248.85 KB/s | 242.34 MB/s | 973.85x |
+|      20KB | 422.73 KB/s | 129.81 MB/s | 307.08x |
+|     103KB | 669.84 KB/s | 480.83 MB/s | 717.82x |
+|    1249KB | 409.65 KB/s | 159.33 MB/s | 388.94x |
 ```
 
 A few notes about the performance numbers presented above.
