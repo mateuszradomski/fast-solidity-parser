@@ -2429,11 +2429,13 @@ tryParseStateVariableDeclaration(Parser *parser, ASTNode *node) {
 static void
 parseModifierInvocation(Parser *parser, ASTNode *node) {
     node->type = ASTNodeType_ModifierInvocation;
-    node->startToken = parser->current - 1;
+    // Callers rewind to the identifier before calling, so it is the first token.
+    node->startToken = parser->current;
     ASTNodeModifierInvocation *invocation = &node->modifierInvocationNode;
 
     invocation->identifier = allocateNode(parser);
     parseIdentifierPath(parser, invocation->identifier);
+    assert(invocation->identifier->startToken == node->startToken);
 
     invocation->argumentsName = (TokenIdList){0};
     invocation->firstArgumentExpression = MISSING_ELEMENT;
