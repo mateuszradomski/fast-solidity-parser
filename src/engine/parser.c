@@ -532,18 +532,38 @@ createParser(TokenizeResult tokens, Arena *arena) {
 
 static ASTNode *
 allocateNode(Parser *parser) {
-    assert(parser->nodeCount < parser->nodeCapacity);
+    assert(parser->nodeCapacity > 0);
+    assert(parser->nodeCount <= parser->nodeCapacity);
+    if(parser->nodeCount == parser->nodeCapacity) {
+        // Some constructs need more nodes than tokens (a bare modifier invocation is one
+        // token and two nodes). Nodes are only reached by pointer, so a fresh block works.
+        parser->nodes = arrayPush(parser->arena, ASTNode, parser->nodeCapacity);
+        parser->nodeCount = 0;
+    }
+
     ASTNode *result = &parser->nodes[parser->nodeCount++];
     result->next = 0x0;
     return result;
 }
 
-// Node capacity is sized from the token count, so nodes allocated by an abandoned
-// speculative parse must be released or re-parsing the same tokens can exhaust it.
+typedef struct NodeMark {
+    ASTNode *nodes;
+    u32 nodeCount;
+} NodeMark;
+
+static NodeMark
+markNodes(Parser *parser) {
+    return (NodeMark){ .nodes = parser->nodes, .nodeCount = parser->nodeCount };
+}
+
+// Releases the nodes of an abandoned speculative parse so that re-parsing the same
+// tokens does not consume the block twice.
 static void
-rollbackNodes(Parser *parser, u32 nodeCount) {
-    assert(nodeCount <= parser->nodeCount);
-    parser->nodeCount = nodeCount;
+rollbackNodes(Parser *parser, NodeMark mark) {
+    if(parser->nodes == mark.nodes) {
+        assert(mark.nodeCount <= parser->nodeCount);
+        parser->nodeCount = mark.nodeCount;
+    }
 }
 
 #define reportError(parser, userErrorFormat, ...) _reportError(parser, __FILE__, __LINE__, userErrorFormat, ##__VA_ARGS__)
@@ -1684,10 +1704,10 @@ parseExpression(Parser *parser, ASTNode *node) {
 static bool
 tryParseVariableDeclaration(Parser *parser, ASTNode *node) {
     u32 startPosition = getCurrentParserPosition(parser);
-    u32 startNodeCount = parser->nodeCount;
+    NodeMark startNodes = markNodes(parser);
     if(!parseType(parser, node)) {
         setCurrentParserPosition(parser, startPosition);
-        rollbackNodes(parser, startNodeCount);
+        rollbackNodes(parser, startNodes);
         return false;
     }
 
@@ -1703,7 +1723,7 @@ tryParseVariableDeclaration(Parser *parser, ASTNode *node) {
     TokenId name = parseIdentifier(parser);
     if(name == INVALID_TOKEN_ID) {
         setCurrentParserPosition(parser, startPosition);
-        rollbackNodes(parser, startNodeCount);
+        rollbackNodes(parser, startNodes);
         return false;
     }
 
@@ -1726,7 +1746,7 @@ tryParseVariableDeclarationTuple(Parser *parser, ASTNode *node) {
     }
 
     u32 startPosition = getCurrentParserPosition(parser);
-    u32 startNodeCount = parser->nodeCount;
+    NodeMark startNodes = markNodes(parser);
     expectToken(parser, TokenType_LParen);
 
     ASTNodeVariableDeclarationTupleStatement *tuple = &node->variableDeclarationTupleStatementNode;
@@ -1741,7 +1761,7 @@ tryParseVariableDeclarationTuple(Parser *parser, ASTNode *node) {
             if(!nextTokenIs(parser, TokenType_Comma) && !nextTokenIs(parser, TokenType_RParen)) {
                 if(!tryParseVariableDeclaration(parser, declaration)) {
                     setCurrentParserPosition(parser, startPosition);
-                    rollbackNodes(parser, startNodeCount);
+                    rollbackNodes(parser, startNodes);
                     return false;
                 }
             }
