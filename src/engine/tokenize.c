@@ -612,8 +612,9 @@ consumeUntilMultilineCommentEnd(ByteConsumer *c) {
         u32 remaining = (size_t)(c->end - c->head) - 1;
         u8 *found = memchr(c->head + 1, '/', remaining);
         if(!found) {
-            read += remaining;
-            c->head += remaining;
+            // Unterminated: the comment owns everything up to the end of input.
+            read += (u32)(c->end - c->head);
+            c->head = c->end;
             break;
         }
         u32 skip = (u32)(found - c->head);
@@ -639,6 +640,12 @@ parseStringWithEscapes(ByteConsumer *c, u8 delimiter) {
     u8 *p = start;
     for (;;) {
         u8 *d = memchr(p, delimiter, (size_t)(c->end - p));
+        if(d == 0x0) {
+            // Unterminated: the literal owns everything up to the end of input.
+            c->head = c->end;
+            symbol.size = (size_t)(c->end - start);
+            return symbol;
+        }
         u8 *b = d;
         while (b > start && b[-1] == '\\') b--;
         if (((d - b) & 1) == 0) {
