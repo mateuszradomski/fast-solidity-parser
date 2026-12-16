@@ -745,7 +745,7 @@ baseTypePreHash(String s) {
 }
 
 static bool
-isBaseTypeName(String string) {
+isBaseTypeNameInTable(String string) {
     const u8 *actual = string.data;
     u32 size = (u32)string.size;
 
@@ -759,8 +759,14 @@ isBaseTypeName(String string) {
     u64 diff = *(u64 *)actual ^ *(u64 *)expected;
     diff <<= (8 - size) << 3;
 
-    if(diff == 0) { return true; }
+    return diff == 0;
+}
 
+static bool
+isBaseTypeName(String string) {
+    if(isBaseTypeNameInTable(string)) { return true; }
+
+    // fixedMxN/ufixedMxN are not in the table, so a table miss must still reach this check.
     if(string.size >= 7 && string.size <= 12) {
         switch(string.data[0]) {
             case 'u': {
