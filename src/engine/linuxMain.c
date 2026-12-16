@@ -254,7 +254,7 @@ String entryPointBinaryInterface(Arena *arena, const char *string, int len) {
     printf("Parsing:       %11zu | %f\n", cycles, (double)cycles / 4.2e6);
 
     cycles = -__rdtsc();
-    Serializer s = createSerializer(arena, string, tokens);
+    Serializer s = createSerializer(arena, string, tokens, true);
     String result = serialize(&s, &node, input.size);
     cycles += __rdtsc();
     printf("Serialization: %11zu | %f\n", cycles, (double)cycles / 4.2e6);

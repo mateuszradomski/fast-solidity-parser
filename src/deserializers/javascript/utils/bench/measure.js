@@ -62,7 +62,7 @@ function measureFastCases(fixtures) {
 
 	for (const fixture of fixtures) {
 		for (const { label, options } of OPTION_SETS) {
-			const ast = deserialize(fixture.source, runEngine(fixture.source), options);
+			const ast = deserialize(fixture.source, runEngine(fixture.source, options));
 			assert.strictEqual(ast.type, "SourceUnit");
 			assert(ast.children.length > 0);
 			assert.strictEqual(ast.range !== undefined, options.range === true);
@@ -93,9 +93,9 @@ function sampleFast(runEngine, deserialize, source, options, durationMs) {
 	let nowMs = startMs;
 	while (nowMs - startMs < durationMs) {
 		const engineStartMs = nowMs;
-		const serializedView = runEngine(source);
+		const serializedWords = runEngine(source, options);
 		const deserializeStartMs = performance.now();
-		deserialize(source, serializedView, options);
+		deserialize(source, serializedWords);
 		nowMs = performance.now();
 
 		engineMs += deserializeStartMs - engineStartMs;

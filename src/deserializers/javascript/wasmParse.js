@@ -29,11 +29,11 @@ function loadParser() {
 }
 
 function parse(input, options) {
-    const serializedView = runEngine(input);
-    return deserialize(input, serializedView, options);
+    const serializedWords = runEngine(input, options);
+    return deserialize(input, serializedWords);
 }
 
-function runEngine(input) {
+function runEngine(input, options) {
     if(loaded === false) {
         loadParser()
     }
@@ -59,16 +59,19 @@ function runEngine(input) {
         length = jsArray.length
     }
 
-    const resultPointer = instance.exports.entryPointBinaryInterface(cArrayPointer, length);
+    // Ranges are half of the serialized AST, so the engine only writes them
+    // when they are going to be read.
+    const includeRanges = options !== undefined && options !== null && options.range === true;
+    const resultPointer = instance.exports.entryPointBinaryInterface(cArrayPointer, length, includeRanges ? 1 : 0);
     memoryBuffer = instance.exports.memory.buffer;
     const memory = new Uint32Array(memoryBuffer);
     const dataPointer = memory[resultPointer / 4];
     const dataLength = memory[(resultPointer / 4) + 1];
-    return new DataView(memoryBuffer, dataPointer, dataLength);
+    return new Int32Array(memoryBuffer, dataPointer, dataLength / 4);
 }
 
-function deserialize(inputString, serializedView, options) {
-    const deserializer = new Deserializer(inputString, serializedView, options);
+function deserialize(inputString, serializedWords) {
+    const deserializer = new Deserializer(inputString, serializedWords);
 
     return deserializer.popSourceUnit();
 }
@@ -116,7 +119,7 @@ function makeEnv(env) {
 
 // runEngine and deserialize are the two halves of parse, exported so that
 // utils/bench can time them separately. They are not part of the public API.
-// The view runEngine returns is only valid until the next runEngine call.
+// The words runEngine returns are only valid until the next runEngine call.
 module.exports = {
     parse,
     runEngine,

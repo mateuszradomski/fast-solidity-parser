@@ -7,7 +7,7 @@
 static String result = { 0 };
 
 String *
-entryPointBinaryInterface(const char *string, int len) {
+entryPointBinaryInterface(const char *string, int len, u32 includeRanges) {
     bumpPointerArenaTop = 0xffffffff;
 
     Arena arena = arenaCreate(len * 16, 32 * Kilobyte, 64);
@@ -17,7 +17,7 @@ entryPointBinaryInterface(const char *string, int len) {
     Parser parser = createParser(tokens, &arena);
     ASTNode node = parseSourceUnit(&parser);
 
-    Serializer s = createSerializer(&arena, input.data, tokens);
+    Serializer s = createSerializer(&arena, input.data, tokens, includeRanges != 0);
     result = serialize(&s, &node, len);
 
     memoryUsed = arenaTakenBytes(&arena);
