@@ -60,6 +60,8 @@ Please keep in mind that your mileage may vary when it comes to the amount of sp
 The observed throughput varies a lot from run to run because of garbage collection which is a problem at these kind of speeds.
 After the first run, each next increases the throughput as the optimizer in V8 kicks in, it takes around 5 runs for it to JIT the entire deserializer. 
 
+To measure on your own machine run `make bench`. It takes about 9 seconds, reports the warmed-up throughput of `parse` split into the WASM engine and the JavaScript deserializer, and compares it against a baseline recorded earlier with `make bench BENCH_FLAGS=--save`. `BENCH_FLAGS=--reference` also times `@solidity-parser/parser` and prints the table above, which takes about 6 seconds more. The numbers come out higher than the ones above because they exclude the first, not yet optimized runs.
+
 # Size
 
 The entire WASM module is inlined during the build step so there is no need for reading from disk or fetching to initialize the module.

@@ -29,6 +29,11 @@ function loadParser() {
 }
 
 function parse(input, options) {
+    const serializedView = runEngine(input);
+    return deserialize(input, serializedView, options);
+}
+
+function runEngine(input) {
     if(loaded === false) {
         loadParser()
     }
@@ -53,16 +58,14 @@ function parse(input, options) {
 
     const resultPointer = instance.exports.entryPointBinaryInterface(cArrayPointer, length);
     memoryBuffer = instance.exports.memory.buffer;
-    return parseBinary(input, memoryBuffer, resultPointer, options);
+    const memory = new Uint32Array(memoryBuffer);
+    const dataPointer = memory[resultPointer / 4];
+    const dataLength = memory[(resultPointer / 4) + 1];
+    return new DataView(memoryBuffer, dataPointer, dataLength);
 }
 
-function parseBinary(inputString, memoryBuffer, pointer, options) {
-    const memory = new Uint32Array(memoryBuffer);
-    const dataPointer = memory[pointer / 4];
-    const dataLength = memory[(pointer / 4) + 1];
-    const data = new Uint8Array(memoryBuffer, dataPointer, dataLength);
-    const dataView = new DataView(data.buffer, data.byteOffset, data.byteLength);
-    const deserializer = new Deserializer(inputString, dataView, options);
+function deserialize(inputString, serializedView, options) {
+    const deserializer = new Deserializer(inputString, serializedView, options);
 
     return deserializer.popSourceUnit();
 }
@@ -108,6 +111,10 @@ function makeEnv(env) {
     });
 }
 
-module.exports = { 
+// runEngine and deserialize are the two halves of parse, exported so that
+// utils/bench can time them separately. They are not part of the public API.
+module.exports = {
     parse,
+    runEngine,
+    deserialize,
 }

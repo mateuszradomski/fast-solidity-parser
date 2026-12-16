@@ -5,7 +5,7 @@ LINUX_FLAGS = -DLINUX
 DEBUG_FLAGS = -g -O0
 RELEASE_FLAGS = -O2 -Wl,-s
 
-.PHONY: all wasm wasm_release test
+.PHONY: all wasm wasm_release test bench
 
 wasm:
 	$(CC) $(WASM_FLAGS) $(DEBUG_FLAGS) -o src/deserializers/javascript/parser.wasm src/engine/wasmMain.c $(INCLUDES)
@@ -26,3 +26,6 @@ linux_release:
 test: wasm
 	npm --prefix src/deserializers/javascript run test:cache
 	npm --prefix src/deserializers/javascript test
+
+bench: wasm_release
+	npm --prefix src/deserializers/javascript run bench -- $(BENCH_FLAGS)
