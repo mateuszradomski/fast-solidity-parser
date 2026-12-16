@@ -43,17 +43,17 @@ The runner caches reference ASTs and syntax rejections in `.cache/reference.json
 
 # Performance
 
-Tested on M2 Pro, 16GB RAM, no battery saver, Node v26.13.1.
+Tested on AMD Ryzen 5 5600H, 16GB RAM, Node v26.13.0.
 Each parser is warmed up and then run back-to-back, the result is the source size divided by the average time of a run.
 In the table this library is referred to as FSP while the [@solidity-parser/parser](https://github.com/solidity-parser/parser) is denoted as ASP.
 
 ```
-| File size |         ASP |         FSP | Speedup |
-|-----------|-------------|-------------|---------|
-|     8.4KB | 248.85 KB/s | 242.34 MB/s | 973.85x |
-|      20KB | 422.73 KB/s | 129.81 MB/s | 307.08x |
-|     103KB | 669.84 KB/s | 480.83 MB/s | 717.82x |
-|    1249KB | 409.65 KB/s | 159.33 MB/s | 388.94x |
+| File size |         ASP |         FSP |  Speedup |
+|-----------|-------------|-------------|----------|
+|     8.4KB | 175.04 KB/s | 214.77 MB/s | 1226.93x |
+|      20KB | 260.15 KB/s | 128.47 MB/s |  493.84x |
+|     103KB | 486.08 KB/s | 476.39 MB/s |  980.07x |
+|    1249KB | 301.62 KB/s | 108.21 MB/s |  358.77x |
 ```
 
 A few notes about the performance numbers presented above.
