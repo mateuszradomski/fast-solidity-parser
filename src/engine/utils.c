@@ -360,13 +360,19 @@ arenaPush(Arena *arena, size_t size) {
         size_t paddingNeeded = (0x10 - ((size_t)cursor->cursorPointer & 0xf)) & 0xf;
 
         if(size + paddingNeeded > bytesLeft) {
-            cursorNode = arenaNewNode(arena, size + paddingNeeded);
+            // The padding depends on where the node starts, which is not known
+            // until it exists, so room is made for the worst case.
+            cursorNode = arenaNewNode(arena, size + 0xf);
             cursor = &cursorNode->cursor;
+            paddingNeeded = (0x10 - ((size_t)cursor->cursorPointer & 0xf)) & 0xf;
         }
 
         cursor->cursorPointer += paddingNeeded;
         result = cursor->cursorPointer;
         cursor->cursorPointer += size;
+
+        assert(((size_t)result & 0xf) == 0);
+        assert(cursor->cursorPointer <= cursor->basePointer + cursor->size);
 
 #ifdef SANITIZE
         static _Thread_local u64 poisonState = 0x9E3779B97F4A7C15ull;
