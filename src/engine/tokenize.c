@@ -693,6 +693,11 @@ printTokenHistogram(TokenizeResult *t) {
 }
 #endif
 
+static bool
+isStringDelimiter(u8 byte) {
+    return (byte == '"') | (byte == '\'');
+}
+
 static TokenizeResult
 tokenize(String source, Arena *arena) {
     TokenizeResult result = allocateTokenSpace(arena, source.size, source.size);
@@ -721,6 +726,9 @@ tokenize(String source, Arena *arena) {
             TokenType tokenType = categorizeSymbol(symbol);
             if(tokenType != TokenType_HexStringLit && tokenType != TokenType_UnicodeStringLit) {
                 pushToken(&result, tokenType, symbol);
+            } else if(!isStringDelimiter(*c.head)) {
+                // hex/unicode prefix a literal only when a quote follows directly; otherwise they are identifiers.
+                pushToken(&result, TokenType_Symbol, symbol);
             } else if(tokenType == TokenType_HexStringLit) {
                 u8 delimiter = consumeByte(&c);
                 String symbol = { .data = c.head, .size = 0 };
