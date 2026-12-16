@@ -39,9 +39,12 @@ function runEngine(input) {
     }
 
     instance.exports.resetBumpPointer();
-    let cArrayPointer = instance.exports.malloc(input.length * 2);
+    // encodeInto stops when the destination is full, so the view has to span
+    // the whole allocation or any multi-byte character forces the slow path.
+    const encodedBytesMax = input.length * 2;
+    let cArrayPointer = instance.exports.malloc(encodedBytesMax);
     let memoryBuffer = instance.exports.memory.buffer;
-    const cArray = new Uint8Array(memoryBuffer, cArrayPointer, input.length);
+    const cArray = new Uint8Array(memoryBuffer, cArrayPointer, encodedBytesMax);
     const { read, written } = encoder.encodeInto(input, cArray)
     let length = written
 
