@@ -43,24 +43,25 @@ The runner caches reference ASTs and syntax rejections in `.cache/reference.json
 
 # Performance
 
-Tested on M2 Pro, 16GB RAM, no battery saver, Node V16.20.1, 15 runs back-to-back, the result is the average of the runs.
-In the table this library is referred to as FSF while the [@solidity-parser/parser](https://github.com/solidity-parser/parser) is denoted as ASP.
+Tested on M2 Pro, 16GB RAM, no battery saver, Node v26.13.1.
+Each parser is warmed up and then run back-to-back, the result is the source size divided by the average time of a run.
+In the table this library is referred to as FSP while the [@solidity-parser/parser](https://github.com/solidity-parser/parser) is denoted as ASP.
 
 ```
 | File size |         ASP |         FSP | Speedup |
 |-----------|-------------|-------------|---------|
-|     8.4KB | 216.05 KB/s |  16.02 MB/s |  74.13x |
-|      20KB | 462.45 KB/s |  33.61 MB/s |  72.68x |
-|     103KB | 728.44 KB/s | 190.56 MB/s | 261.60x |
-|    1249KB | 441.26 KB/s |  77.10 MB/s | 174.73x |
+|     8.4KB | 254.00 KB/s | 208.85 MB/s | 822.23x |
+|      20KB | 439.06 KB/s | 106.17 MB/s | 241.82x |
+|     103KB | 682.41 KB/s | 400.07 MB/s | 586.26x |
+|    1249KB | 432.54 KB/s | 135.27 MB/s | 312.73x |
 ```
 
 A few notes about the performance numbers presented above.
 Please keep in mind that your mileage may vary when it comes to the amount of speed up you're going to perceive.
-The observed throughput varies a lot from run to run because of garbage collection which is a problem at these kind of speeds.
-After the first run, each next increases the throughput as the optimizer in V8 kicks in, it takes around 5 runs for it to JIT the entire deserializer. 
+The numbers describe a warmed-up parser. The first runs are slower, because it takes V8 around 5 runs to JIT the entire deserializer.
+They are also measured with V8's allocation site pretenuring turned off (`--no-allocation-site-pretenuring`). With it on, which is the default, the throughput on the largest file lands on either the number above or one around 10% lower, depending on the process.
 
-To measure on your own machine run `make bench`. It takes about 9 seconds, reports the warmed-up throughput of `parse` split into the WASM engine and the JavaScript deserializer, and compares it against a baseline recorded earlier with `make bench BENCH_FLAGS=--save`. `BENCH_FLAGS=--reference` also times `@solidity-parser/parser` and prints the table above, which takes about 6 seconds more. The numbers come out higher than the ones above because they exclude the first, not yet optimized runs.
+To measure on your own machine run `make bench BENCH_FLAGS=--reference`, which takes about 15 seconds and prints the table above. Without the flag it skips the reference parser and takes about 9 seconds. Either way it reports the throughput of `parse` split into the WASM engine and the JavaScript deserializer, and compares it against a baseline recorded earlier with `make bench BENCH_FLAGS=--save`.
 
 # Size
 
